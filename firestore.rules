@@ -1,0 +1,337 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 100)) &&
+             data.accountRole in ['buyer', 'agent', 'builder', 'developer', 'landlord', 'private_seller'] &&
+             data.region is string && data.region.size() >= 2 && data.region.size() <= 40 &&
+             data.city is string && data.city.size() >= 2 && data.city.size() <= 50 &&
+             data.verificationStatus in ['email_verified', 'business_reviewed', 'authority_reviewed'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidListing(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 2000 &&
+             data.listingType in ['sale', 'rent', 'development'] &&
+             data.propertyType in ['house', 'apartment', 'erf_land', 'townhouse', 'commercial'] &&
+             data.region is string && data.region.size() >= 2 && data.region.size() <= 40 &&
+             data.city is string && data.city.size() >= 2 && data.city.size() <= 50 &&
+             data.suburb is string && data.suburb.size() >= 1 && data.suburb.size() <= 60 &&
+             data.priceAmount is int && data.priceAmount >= 0 && data.priceAmount <= 500000000 &&
+             data.pricePeriod in ['total', 'monthly', 'poa'] &&
+             data.bedrooms is int && data.bedrooms >= 0 && data.bedrooms <= 50 &&
+             data.bathrooms is int && data.bathrooms >= 0 && data.bathrooms <= 50 &&
+             data.parkingSpaces is int && data.parkingSpaces >= 0 && data.parkingSpaces <= 50 &&
+             data.floorAreaSqm is int && data.floorAreaSqm >= 0 && data.floorAreaSqm <= 100000 &&
+             data.erfAreaSqm is int && data.erfAreaSqm >= 0 && data.erfAreaSqm <= 5000000 &&
+             data.furnished is bool &&
+             data.providerName is string && data.providerName.size() >= 2 && data.providerName.size() <= 100 &&
+             data.providerRole is string && data.providerRole.size() >= 2 && data.providerRole.size() <= 60 &&
+             data.verificationLabel is string && data.verificationLabel.size() >= 2 && data.verificationLabel.size() <= 60 &&
+             (!('badgeLabel' in data) || (data.badgeLabel is string && data.badgeLabel.size() <= 40)) &&
+             data.latitude is number && data.latitude >= -30.0 && data.latitude <= -15.0 &&
+             data.longitude is number && data.longitude >= 11.0 && data.longitude <= 26.0 &&
+             (!('durationDays' in data) || (data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 365)) &&
+             (!('expiresAt' in data) || data.expiresAt is timestamp) &&
+             data.status in ['published', 'draft', 'archived', 'sold'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProject(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 2000 &&
+             data.builderName is string && data.builderName.size() >= 2 && data.builderName.size() <= 100 &&
+             data.projectType is string && data.projectType.size() >= 2 && data.projectType.size() <= 60 &&
+             data.stage in ['concept', 'planning', 'under_construction', 'completed'] &&
+             data.region is string && data.region.size() >= 2 && data.region.size() <= 40 &&
+             data.city is string && data.city.size() >= 2 && data.city.size() <= 50 &&
+             data.suburb is string && data.suburb.size() >= 1 && data.suburb.size() <= 60 &&
+             data.unitsAvailable is int && data.unitsAvailable >= 0 && data.unitsAvailable <= 5000 &&
+             data.startingPriceAmount is int && data.startingPriceAmount >= 0 && data.startingPriceAmount <= 500000000 &&
+             data.estimatedCompletion is string && data.estimatedCompletion.size() >= 2 && data.estimatedCompletion.size() <= 40 &&
+             data.areaSqm is int && data.areaSqm >= 0 && data.areaSqm <= 100000 &&
+             data.status in ['published', 'draft'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFavourite(data) {
+      return data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.city is string && data.city.size() >= 2 && data.city.size() <= 50 &&
+             data.region is string && data.region.size() >= 2 && data.region.size() <= 40 &&
+             data.priceAmount is int && data.priceAmount >= 0 && data.priceAmount <= 500000000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidEnquiry(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.targetTitle is string && data.targetTitle.size() >= 1 && data.targetTitle.size() <= 120 &&
+             data.targetType in ['listing', 'project', 'builder'] &&
+             data.providerName is string && data.providerName.size() >= 2 && data.providerName.size() <= 100 &&
+             data.city is string && data.city.size() >= 2 && data.city.size() <= 50 &&
+             data.region is string && data.region.size() >= 2 && data.region.size() <= 40 &&
+             data.contactChannel in ['whatsapp', 'phone', 'form'] &&
+             data.message is string && data.message.size() >= 2 && data.message.size() <= 1500 &&
+             data.status in ['new', 'contacted', 'viewing_arranged', 'quoted', 'won', 'lost'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLike(data) {
+      return data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
+             data.userId is string && data.userId == request.auth.uid &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidComment(data) {
+      return data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
+             data.userId is string && data.userId == request.auth.uid &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 600 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidConversation(data) {
+      return data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
+             data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 120 &&
+             data.listingCity is string && data.listingCity.size() >= 2 && data.listingCity.size() <= 50 &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             data.participantUids[0] is string && data.participantUids[0].size() >= 1 &&
+             data.participantUids[1] is string && data.participantUids[1].size() >= 1 &&
+             data.participantUids[0] != data.participantUids[1] &&
+             data.participantNames is map &&
+             data.lastMessage is string && data.lastMessage.size() >= 1 && data.lastMessage.size() <= 1000 &&
+             data.lastSenderId is string && data.lastSenderId in data.participantUids &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMessage(data, conversationId) {
+      return data.conversationId is string && data.conversationId == conversationId &&
+             data.senderId is string && data.senderId == request.auth.uid &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             request.auth.uid in data.participantUids &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'accountRole', 'region', 'city', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'companyName', 'accountRole', 'region', 'city', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'companyName', 'accountRole', 'region', 'city', 'verificationStatus', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /favourites/{favouriteId} {
+        allow get: if isOwner(userId) && isValidId(favouriteId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(favouriteId) &&
+                         incoming().keys().hasAll(['listingId', 'title', 'city', 'region', 'priceAmount', 'createdAt']) &&
+                         incoming().keys().hasOnly(['listingId', 'title', 'city', 'region', 'priceAmount', 'createdAt']) &&
+                         isValidFavourite(incoming());
+        allow delete: if isOwner(userId) && isValidId(favouriteId);
+      }
+
+      match /enquiries/{enquiryId} {
+        allow get: if isOwner(userId) && isValidId(enquiryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(enquiryId) &&
+                         incoming().keys().hasAll(['userId', 'targetId', 'targetTitle', 'targetType', 'providerName', 'city', 'region', 'contactChannel', 'message', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'targetId', 'targetTitle', 'targetType', 'providerName', 'city', 'region', 'contactChannel', 'message', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidEnquiry(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(enquiryId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidEnquiry(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'message', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(enquiryId);
+      }
+    }
+
+    match /listings/{listingId} {
+      allow get: if isSignedIn() && isValidId(listingId) &&
+                    (existing().status == 'published' || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() &&
+                     (resource.data.status == 'published' || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(listingId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'description', 'listingType', 'propertyType',
+                         'region', 'city', 'suburb', 'priceAmount', 'pricePeriod',
+                         'bedrooms', 'bathrooms', 'parkingSpaces', 'floorAreaSqm', 'erfAreaSqm',
+                         'furnished', 'providerName', 'providerRole', 'verificationLabel',
+                         'latitude', 'longitude', 'durationDays', 'expiresAt',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'description', 'listingType', 'propertyType',
+                         'region', 'city', 'suburb', 'priceAmount', 'pricePeriod',
+                         'bedrooms', 'bathrooms', 'parkingSpaces', 'floorAreaSqm', 'erfAreaSqm',
+                         'furnished', 'providerName', 'providerRole', 'verificationLabel',
+                         'badgeLabel', 'latitude', 'longitude', 'durationDays', 'expiresAt',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().expiresAt > request.time &&
+                       isValidListing(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(listingId) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidListing(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'description', 'listingType', 'propertyType',
+                         'region', 'city', 'suburb', 'priceAmount', 'pricePeriod',
+                         'bedrooms', 'bathrooms', 'parkingSpaces', 'floorAreaSqm', 'erfAreaSqm',
+                         'furnished', 'badgeLabel', 'durationDays', 'expiresAt', 'status', 'updatedAt'
+                       ]);
+      allow delete: if isSignedIn() && isValidId(listingId) && existing().userId == request.auth.uid;
+    }
+
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) &&
+                    (existing().status == 'published' || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() &&
+                     (resource.data.status == 'published' || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(projectId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'description', 'builderName', 'projectType', 'stage',
+                         'region', 'city', 'suburb', 'unitsAvailable', 'startingPriceAmount',
+                         'estimatedCompletion', 'areaSqm', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'description', 'builderName', 'projectType', 'stage',
+                         'region', 'city', 'suburb', 'unitsAvailable', 'startingPriceAmount',
+                         'estimatedCompletion', 'areaSqm', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidProject(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(projectId) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidProject(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'description', 'stage', 'unitsAvailable',
+                         'startingPriceAmount', 'estimatedCompletion', 'status', 'updatedAt'
+                       ]);
+      allow delete: if isSignedIn() && isValidId(projectId) && existing().userId == request.auth.uid;
+    }
+
+    match /listing_likes/{likeId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() &&
+                       isValidId(likeId) &&
+                       incoming().keys().hasAll(['listingId', 'userId', 'createdAt']) &&
+                       incoming().keys().hasOnly(['listingId', 'userId', 'createdAt']) &&
+                       isValidLike(incoming());
+      allow delete: if isSignedIn() && isValidId(likeId) && existing().userId == request.auth.uid;
+    }
+
+    match /listing_comments/{commentId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() &&
+                       isValidId(commentId) &&
+                       incoming().keys().hasAll(['listingId', 'userId', 'authorName', 'text', 'createdAt']) &&
+                       incoming().keys().hasOnly(['listingId', 'userId', 'authorName', 'text', 'createdAt']) &&
+                       isValidComment(incoming());
+      allow delete: if isSignedIn() && isValidId(commentId) && existing().userId == request.auth.uid;
+    }
+
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) &&
+                    request.auth.uid in existing().participantUids;
+      allow list: if isSignedIn() &&
+                     request.auth.uid in resource.data.participantUids;
+      allow create: if isSignedIn() &&
+                       isValidId(conversationId) &&
+                       incoming().keys().hasAll([
+                         'listingId', 'listingTitle', 'listingCity', 'participantUids',
+                         'participantNames', 'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'listingId', 'listingTitle', 'listingCity', 'participantUids',
+                         'participantNames', 'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       request.auth.uid in incoming().participantUids &&
+                       incoming().lastSenderId == request.auth.uid &&
+                       isValidConversation(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(conversationId) &&
+                       request.auth.uid in existing().participantUids &&
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().listingId == existing().listingId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().lastSenderId == request.auth.uid &&
+                       isValidConversation(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'lastMessage', 'lastSenderId', 'participantNames', 'updatedAt'
+                       ]);
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(messageId) &&
+                      request.auth.uid in existing().participantUids;
+        allow list: if isSignedIn() &&
+                       request.auth.uid in resource.data.participantUids;
+        allow create: if isSignedIn() &&
+                         isValidId(messageId) &&
+                         incoming().keys().hasAll([
+                           'conversationId', 'senderId', 'senderName',
+                           'participantUids', 'text', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'conversationId', 'senderId', 'senderName',
+                           'participantUids', 'text', 'createdAt'
+                         ]) &&
+                         isValidMessage(incoming(), conversationId);
+      }
+    }
+  }
+}

@@ -1,0 +1,223 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account and provider workspace profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase UID" },
+        "displayName": { "type": "string", "description": "Full name or contact name" },
+        "companyName": { "type": "string", "description": "Optional organisation or builder name" },
+        "accountRole": { "type": "string", "enum": ["buyer", "agent", "builder", "developer", "landlord", "private_seller"] },
+        "region": { "type": "string", "description": "Primary Namibian region" },
+        "city": { "type": "string", "description": "Major city within the region" },
+        "verificationStatus": { "type": "string", "enum": ["email_verified", "business_reviewed", "authority_reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "accountRole", "region", "city", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "PropertyListing": {
+      "title": "PropertyListing",
+      "description": "Namibian property listing with configurable active duration and expiry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase UID" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "listingType": { "type": "string", "enum": ["sale", "rent", "development"] },
+        "propertyType": { "type": "string", "enum": ["house", "apartment", "erf_land", "townhouse", "commercial"] },
+        "region": { "type": "string" },
+        "city": { "type": "string" },
+        "suburb": { "type": "string" },
+        "priceAmount": { "type": "integer" },
+        "pricePeriod": { "type": "string", "enum": ["total", "monthly", "poa"] },
+        "bedrooms": { "type": "integer" },
+        "bathrooms": { "type": "integer" },
+        "parkingSpaces": { "type": "integer" },
+        "floorAreaSqm": { "type": "integer" },
+        "erfAreaSqm": { "type": "integer" },
+        "furnished": { "type": "boolean" },
+        "providerName": { "type": "string" },
+        "providerRole": { "type": "string" },
+        "verificationLabel": { "type": "string" },
+        "badgeLabel": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "durationDays": { "type": "integer", "description": "Active duration in days (1..365)" },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Listing expiration timestamp" },
+        "status": { "type": "string", "enum": ["published", "draft", "archived", "sold"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "title", "description", "listingType", "propertyType",
+        "region", "city", "suburb", "priceAmount", "pricePeriod",
+        "bedrooms", "bathrooms", "parkingSpaces", "floorAreaSqm", "erfAreaSqm",
+        "furnished", "providerName", "providerRole", "verificationLabel",
+        "latitude", "longitude", "durationDays", "expiresAt", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "ConstructionProject": {
+      "title": "ConstructionProject",
+      "description": "Construction company or developer project portfolio item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "builderName": { "type": "string" },
+        "projectType": { "type": "string" },
+        "stage": { "type": "string", "enum": ["concept", "planning", "under_construction", "completed"] },
+        "region": { "type": "string" },
+        "city": { "type": "string" },
+        "suburb": { "type": "string" },
+        "unitsAvailable": { "type": "integer" },
+        "startingPriceAmount": { "type": "integer" },
+        "estimatedCompletion": { "type": "string" },
+        "areaSqm": { "type": "integer" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "title", "description", "builderName", "projectType", "stage",
+        "region", "city", "suburb", "unitsAvailable", "startingPriceAmount",
+        "estimatedCompletion", "areaSqm", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "FavouriteListing": {
+      "title": "FavouriteListing",
+      "description": "Saved property listing reference for the authenticated user.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string" },
+        "title": { "type": "string" },
+        "city": { "type": "string" },
+        "region": { "type": "string" },
+        "priceAmount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "title", "city", "region", "priceAmount", "createdAt"]
+    },
+    "EnquiryLead": {
+      "title": "EnquiryLead",
+      "description": "Property enquiry or builder quotation request tracked for the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "targetId": { "type": "string" },
+        "targetTitle": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["listing", "project", "builder"] },
+        "providerName": { "type": "string" },
+        "city": { "type": "string" },
+        "region": { "type": "string" },
+        "contactChannel": { "type": "string", "enum": ["whatsapp", "phone", "form"] },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["new", "contacted", "viewing_arranged", "quoted", "won", "lost"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "targetId", "targetTitle", "targetType", "providerName",
+        "city", "region", "contactChannel", "message", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "ListingLike": {
+      "title": "ListingLike",
+      "description": "Public per-user like on a property listing.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string" },
+        "userId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "userId", "createdAt"]
+    },
+    "ListingComment": {
+      "title": "ListingComment",
+      "description": "User comment on a property listing.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string" },
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "userId", "authorName", "text", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Direct messaging thread between buyer and seller/provider for a listing.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string" },
+        "listingTitle": { "type": "string" },
+        "listingCity": { "type": "string" },
+        "participantUids": { "type": "array", "items": { "type": "string" } },
+        "participantNames": { "type": "object" },
+        "lastMessage": { "type": "string" },
+        "lastSenderId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "listingId", "listingTitle", "listingCity", "participantUids",
+        "participantNames", "lastMessage", "lastSenderId", "createdAt", "updatedAt"
+      ]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Single message inside a direct messaging thread.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "participantUids": { "type": "array", "items": { "type": "string" } },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "senderId", "senderName", "participantUids", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user and provider profile scoped to userId."
+    },
+    "/users/{userId}/favourites/{favouriteId}": {
+      "schema": { "$ref": "#/entities/FavouriteListing" },
+      "description": "Saved favourites scoped to the authenticated user."
+    },
+    "/users/{userId}/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/EnquiryLead" },
+      "description": "User submitted enquiries and builder quote requests."
+    },
+    "/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/PropertyListing" },
+      "description": "Marketplace property listings with expiry duration."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/ConstructionProject" },
+      "description": "Published construction projects and developer portfolios."
+    },
+    "/listing_likes/{likeId}": {
+      "schema": { "$ref": "#/entities/ListingLike" },
+      "description": "Per-user likes on listings."
+    },
+    "/listing_comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ListingComment" },
+      "description": "Public comments on listings."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Direct messaging conversations scoped to participantUids."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Messages within a conversation scoped to participantUids."
+    }
+  }
+}

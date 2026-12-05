@@ -1,0 +1,515 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.data.model.PropertyListing
+import com.example.data.remote.attemptAutoSignIn
+import com.example.data.remote.authStateFlow
+import com.example.data.remote.signOut
+import com.example.data.repository.MarketplaceRepository
+import com.example.ui.components.AccountRequiredDialog
+import com.example.ui.components.FloatingBottomBar
+import com.example.ui.components.RegionCityFilterSheet
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.BuildersProjectsScreen
+import com.example.ui.screens.ExploreScreen
+import com.example.ui.screens.MapSearchScreen
+import com.example.ui.screens.PropertyDetailScreen
+import com.example.ui.screens.SavedEnquiriesScreen
+import com.example.ui.screens.WorkspaceScreen
+import com.example.ui.state.MainDestination
+import com.example.ui.state.MarketplaceViewModel
+import com.example.ui.state.UiState
+import com.example.ui.theme.LightBackground
+import com.example.ui.theme.NamBuildTheme
+import com.example.ui.theme.ObsidianBackground
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
+
+private const val ROUTE_DETAIL = "property_detail"
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val lightScrim = LightBackground.toArgb()
+        val darkScrim = ObsidianBackground.toArgb()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(lightScrim, lightScrim),
+            navigationBarStyle = SystemBarStyle.light(lightScrim, lightScrim)
+        )
+        setContent {
+            var isDarkTheme by rememberSaveable { mutableStateOf(false) }
+
+            LaunchedEffect(isDarkTheme) {
+                if (isDarkTheme) {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.dark(darkScrim),
+                        navigationBarStyle = SystemBarStyle.dark(darkScrim)
+                    )
+                } else {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.light(lightScrim, lightScrim),
+                        navigationBarStyle = SystemBarStyle.light(lightScrim, lightScrim)
+                    )
+                }
+            }
+
+            NamBuildTheme(darkTheme = isDarkTheme) {
+                NamBuildApp(
+                    isDarkTheme = isDarkTheme,
+                    onToggleTheme = { isDarkTheme = !isDarkTheme }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NamBuildApp(
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit
+) {
+    val auth = Firebase.auth
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    var showAuthScreen by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { showAuthScreen = false },
+            onUnauthenticated = {},
+            scope = scope
+        )
+    }
+
+    LaunchedEffect(currentUser?.uid) {
+        if (currentUser != null) {
+            showAuthScreen = false
+        }
+    }
+
+    val user = currentUser
+    if (showAuthScreen && user == null) {
+        AuthScreen(
+            onAuthSuccess = { showAuthScreen = false },
+            onContinueAsGuest = { showAuthScreen = false }
+        )
+    } else {
+        key(user?.uid ?: "guest") {
+            MarketplaceShell(
+                currentUserId = user?.uid,
+                userEmail = user?.email ?: "",
+                userDisplayName = user?.displayName ?: "NamBuild User",
+                isDarkTheme = isDarkTheme,
+                onToggleTheme = onToggleTheme,
+                onRequestSignIn = { showAuthScreen = true },
+                onSignOut = {
+                    signOut(credentialManager = credentialManager, scope = scope)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun MarketplaceShell(
+    currentUserId: String?,
+    userEmail: String,
+    userDisplayName: String,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
+    onRequestSignIn: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    val isSignedIn = !currentUserId.isNullOrBlank()
+    val vmKey = currentUserId ?: "guest"
+
+    val viewModel: MarketplaceViewModel = viewModel(
+        key = vmKey,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                MarketplaceViewModel(
+                    repository = MarketplaceRepository(db),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: MainDestination.EXPLORE.route
+    val scope = rememberCoroutineScope()
+
+    val filteredListingsState by viewModel.filteredListings.collectAsStateWithLifecycle()
+    val allListingsState by viewModel.listingsState.collectAsStateWithLifecycle()
+    val projectsState by viewModel.projectsState.collectAsStateWithLifecycle()
+    val myListingsState by viewModel.myListingsState.collectAsStateWithLifecycle()
+    val myProjectsState by viewModel.myProjectsState.collectAsStateWithLifecycle()
+    val expiringOrExpiredListings by viewModel.expiringOrExpiredListings.collectAsStateWithLifecycle()
+    val favourites by viewModel.favouritesState.collectAsStateWithLifecycle()
+    val enquiries by viewModel.enquiriesState.collectAsStateWithLifecycle()
+    val userProfile by viewModel.userProfileState.collectAsStateWithLifecycle()
+    val filterState by viewModel.filterState.collectAsStateWithLifecycle()
+    val userLocation by viewModel.userLocation.collectAsStateWithLifecycle()
+    val likedListingIds by viewModel.likedListingIds.collectAsStateWithLifecycle()
+    val likeCountsByListing by viewModel.likeCountsByListing.collectAsStateWithLifecycle()
+    val commentCountsByListing by viewModel.commentCountsByListing.collectAsStateWithLifecycle()
+    val activeListingComments by viewModel.activeListingComments.collectAsStateWithLifecycle()
+    val conversations by viewModel.conversationsState.collectAsStateWithLifecycle()
+    val selectedConversationId by viewModel.selectedConversationId.collectAsStateWithLifecycle()
+    val activeMessages by viewModel.activeMessagesState.collectAsStateWithLifecycle()
+    val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
+
+    val savedIds = remember(favourites) { favourites.map { it.listingId }.toSet() }
+    val allListings = remember(allListingsState) {
+        (allListingsState as? UiState.Success)?.data ?: emptyList()
+    }
+    var selectedListing by remember { mutableStateOf<PropertyListing?>(null) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+    var requestedSavedTab by remember { mutableIntStateOf(0) }
+    var accountPromptFeature by remember { mutableStateOf<String?>(null) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(actionMessage) {
+        val message = actionMessage
+        if (message != null) {
+            snackbarHostState.showSnackbar(message)
+            viewModel.clearActionMessage()
+        }
+    }
+
+    val initials = remember(userDisplayName) {
+        userDisplayName.split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString("") { it.first().uppercase() }
+            .ifBlank { "NB" }
+    }
+
+    val activeNavDestination = MainDestination.entries.firstOrNull { it.route == currentRoute }
+        ?: MainDestination.EXPLORE
+
+    val inChatThread = isSignedIn && currentRoute == MainDestination.SAVED.route && selectedConversationId != null
+    val showBottomBar = currentRoute != ROUTE_DETAIL && !inChatThread
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = if (showBottomBar) 0.dp else innerPadding.calculateBottomPadding())
+        ) {
+            NavHost(
+                navController = navController,
+                startDestination = MainDestination.EXPLORE.route,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                composable(MainDestination.EXPLORE.route) {
+                    ExploreScreen(
+                        isSignedIn = isSignedIn,
+                        listingsState = filteredListingsState,
+                        filterState = filterState,
+                        savedListingIds = savedIds,
+                        likedListingIds = likedListingIds,
+                        likeCounts = likeCountsByListing,
+                        commentCounts = commentCountsByListing,
+                        expiringOrExpiredCount = expiringOrExpiredListings.size,
+                        userInitials = initials,
+                        isDarkTheme = isDarkTheme,
+                        onToggleTheme = onToggleTheme,
+                        onRequestSignIn = onRequestSignIn,
+                        onSelectCategory = viewModel::selectCategory,
+                        onOpenLocationFilter = { showFilterSheet = true },
+                        onOpenMapSearch = {
+                            navController.navigate(MainDestination.MAP.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenSaved = {
+                            requestedSavedTab = if (conversations.isNotEmpty() && favourites.isEmpty()) 1 else 0
+                            viewModel.selectConversation(null)
+                            navController.navigate(MainDestination.SAVED.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenWorkspace = {
+                            navController.navigate(MainDestination.WORKSPACE.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onClearFilters = viewModel::clearFilters,
+                        onSelectListing = { listing ->
+                            selectedListing = listing
+                            viewModel.selectDetailListing(listing.id)
+                            navController.navigate(ROUTE_DETAIL)
+                        },
+                        onToggleSave = { listing, isSaved ->
+                            if (!isSignedIn) accountPromptFeature = "Save Property"
+                            else viewModel.toggleFavourite(listing, isSaved)
+                        },
+                        onToggleLike = { listing, isLiked ->
+                            if (!isSignedIn) accountPromptFeature = "Like Listing"
+                            else viewModel.toggleLike(listing, isLiked)
+                        }
+                    )
+                }
+
+                composable(MainDestination.MAP.route) {
+                    MapSearchScreen(
+                        listingsState = filteredListingsState,
+                        filterState = filterState,
+                        savedListingIds = savedIds,
+                        likedListingIds = likedListingIds,
+                        likeCounts = likeCountsByListing,
+                        commentCounts = commentCountsByListing,
+                        userLocation = userLocation,
+                        onSearchQueryChange = viewModel::updateSearchQuery,
+                        onOpenFilterSheet = { showFilterSheet = true },
+                        onSelectMajorCity = viewModel::selectMajorCity,
+                        onGpsLocationFound = viewModel::updateUserGpsLocation,
+                        onShowMessage = { msg ->
+                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                        },
+                        onSelectListing = { listing ->
+                            selectedListing = listing
+                            viewModel.selectDetailListing(listing.id)
+                            navController.navigate(ROUTE_DETAIL)
+                        },
+                        onToggleSave = { listing, isSaved ->
+                            if (!isSignedIn) accountPromptFeature = "Save Property"
+                            else viewModel.toggleFavourite(listing, isSaved)
+                        },
+                        onToggleLike = { listing, isLiked ->
+                            if (!isSignedIn) accountPromptFeature = "Like Listing"
+                            else viewModel.toggleLike(listing, isLiked)
+                        }
+                    )
+                }
+
+                composable(MainDestination.BUILDERS.route) {
+                    BuildersProjectsScreen(
+                        isSignedIn = isSignedIn,
+                        projectsState = projectsState,
+                        builders = viewModel.builders,
+                        filterState = filterState,
+                        onOpenFilterSheet = { showFilterSheet = true },
+                        onRequireAccount = { featureName -> accountPromptFeature = featureName },
+                        onSubmitQuoteRequest = viewModel::submitEnquiry
+                    )
+                }
+
+                composable(MainDestination.SAVED.route) {
+                    SavedEnquiriesScreen(
+                        isSignedIn = isSignedIn,
+                        currentUserId = currentUserId.orEmpty(),
+                        favourites = favourites,
+                        enquiries = enquiries,
+                        conversations = conversations,
+                        selectedConversationId = selectedConversationId,
+                        activeMessages = activeMessages,
+                        allListings = allListings,
+                        initialTab = requestedSavedTab,
+                        onRequestSignIn = onRequestSignIn,
+                        onSelectListing = { listing ->
+                            selectedListing = listing
+                            viewModel.selectDetailListing(listing.id)
+                            navController.navigate(ROUTE_DETAIL)
+                        },
+                        onRemoveFavourite = { listing ->
+                            if (!isSignedIn) accountPromptFeature = "Save Property"
+                            else viewModel.toggleFavourite(listing, isCurrentlySaved = true)
+                        },
+                        onSelectConversation = viewModel::selectConversation,
+                        onSendReply = { conv, text ->
+                            if (!isSignedIn) {
+                                accountPromptFeature = "Message Seller"
+                            } else {
+                                val sender = userProfile?.displayName?.ifBlank { userDisplayName } ?: userDisplayName
+                                viewModel.replyToConversation(conv, sender, text)
+                            }
+                        }
+                    )
+                }
+
+                composable(MainDestination.WORKSPACE.route) {
+                    WorkspaceScreen(
+                        isSignedIn = isSignedIn,
+                        userEmail = userEmail,
+                        defaultDisplayName = userDisplayName,
+                        userProfile = userProfile,
+                        myListingsState = myListingsState,
+                        myProjectsState = myProjectsState,
+                        enquiryCount = enquiries.size,
+                        expiringOrExpiredCount = expiringOrExpiredListings.size,
+                        onRequestSignIn = onRequestSignIn,
+                        onRequireAccount = { featureName -> accountPromptFeature = featureName },
+                        onCreateListing = viewModel::createListing,
+                        onExtendListingDuration = viewModel::extendListingDuration,
+                        onToggleListingStatus = viewModel::updateListingStatus,
+                        onDeleteListing = viewModel::deleteListing,
+                        onCreateProject = viewModel::createProject,
+                        onSaveProfile = viewModel::saveUserProfile,
+                        onSignOut = onSignOut
+                    )
+                }
+
+                composable(ROUTE_DETAIL) {
+                    val listing = selectedListing ?: allListings.firstOrNull()
+                    if (listing != null) {
+                        LaunchedEffect(listing.id) {
+                            viewModel.selectDetailListing(listing.id)
+                        }
+                        val isSaved = listing.id in savedIds
+                        val isLiked = listing.id in likedListingIds
+                        val likeCount = likeCountsByListing[listing.id] ?: 0
+                        val activeSenderName = userProfile?.displayName?.ifBlank { userDisplayName } ?: userDisplayName
+
+                        PropertyDetailScreen(
+                            listing = listing,
+                            isSignedIn = isSignedIn,
+                            currentUserId = currentUserId.orEmpty(),
+                            isSaved = isSaved,
+                            isLiked = isLiked,
+                            likeCount = likeCount,
+                            comments = activeListingComments,
+                            onBack = { navController.popBackStack() },
+                            onToggleSave = { viewModel.toggleFavourite(listing, isSaved) },
+                            onToggleLike = { viewModel.toggleLike(listing, isLiked) },
+                            onAddComment = { text ->
+                                viewModel.addComment(listing.id, activeSenderName, text)
+                            },
+                            onDeleteComment = viewModel::deleteComment,
+                            onOpenOnMap = {
+                                viewModel.selectMajorCity(listing.city)
+                                navController.navigate(MainDestination.MAP.route) {
+                                    popUpTo(MainDestination.EXPLORE.route)
+                                    launchSingleTop = true
+                                }
+                            },
+                            onSendDirectMessage = { text ->
+                                viewModel.sendMessageToListing(
+                                    listing = listing,
+                                    senderName = activeSenderName,
+                                    text = text
+                                ) {
+                                    requestedSavedTab = 1
+                                    navController.navigate(MainDestination.SAVED.route) {
+                                        popUpTo(MainDestination.EXPLORE.route) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                    }
+                                }
+                            },
+                            onSubmitEnquiry = { channel, message ->
+                                viewModel.submitEnquiry(
+                                    targetId = listing.id,
+                                    targetTitle = listing.title,
+                                    targetType = "listing",
+                                    providerName = listing.providerName,
+                                    city = listing.city,
+                                    region = listing.region,
+                                    contactChannel = channel,
+                                    message = message
+                                )
+                            },
+                            onRequireAccount = { featureName -> accountPromptFeature = featureName }
+                        )
+                    }
+                }
+            }
+
+            if (showBottomBar) {
+                FloatingBottomBar(
+                    currentDestination = activeNavDestination,
+                    onSelectDestination = { destination ->
+                        if (destination == MainDestination.SAVED) {
+                            requestedSavedTab = 0
+                            viewModel.selectConversation(null)
+                        }
+                        navController.navigate(destination.route) {
+                            popUpTo(MainDestination.EXPLORE.route) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+        }
+    }
+
+    if (showFilterSheet) {
+        RegionCityFilterSheet(
+            filterState = filterState,
+            onSelectRegion = viewModel::selectRegion,
+            onSelectMajorCity = viewModel::selectMajorCity,
+            onSelectListingType = viewModel::selectListingType,
+            onSelectRadiusKm = viewModel::selectRadiusKm,
+            onClearFilters = viewModel::clearFilters,
+            onDismiss = { showFilterSheet = false }
+        )
+    }
+
+    accountPromptFeature?.let { featureName ->
+        AccountRequiredDialog(
+            featureName = featureName,
+            onCreateAccount = {
+                accountPromptFeature = null
+                onRequestSignIn()
+            },
+            onDismiss = { accountPromptFeature = null }
+        )
+    }
+}

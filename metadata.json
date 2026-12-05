@@ -1,0 +1,6 @@
+{
+  "name": "NamBuild",
+  "description": "Namibia property and construction marketplace across all 14 regions with major-city filtering, builder portfolios, and provider workspace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
