@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.example.R
 import com.example.data.model.Formatters
 import com.example.data.model.ListingComment
@@ -352,9 +353,7 @@ fun PropertyDetailScreen(
                 iconRes = R.drawable.ic_directions,
                 contentDescription = "Open directions in maps app",
                 onClick = {
-                    val uri = Uri.parse(
-                        "geo:${listing.latitude},${listing.longitude}?q=${listing.latitude},${listing.longitude}(${Uri.encode(listing.title)})"
-                    )
+                    val uri = "geo:${listing.latitude},${listing.longitude}?q=${listing.latitude},${listing.longitude}(${Uri.encode(listing.title)})".toUri()
                     val intent = Intent(Intent.ACTION_VIEW, uri)
                     try {
                         context.startActivity(intent)

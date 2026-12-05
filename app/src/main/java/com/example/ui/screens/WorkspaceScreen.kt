@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -713,6 +714,7 @@ private fun EditProfileSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
@@ -816,6 +818,7 @@ private fun CreateListingSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
@@ -914,6 +917,12 @@ private fun CreateListingSheet(
             Button(
                 onClick = {
                     val cityObj = NamibiaGeography.findCity(city)
+                    val safeProviderName = defaultProviderName.trim().let {
+                        if (it.length >= 2) it.take(100) else "NamBuild Member"
+                    }
+                    val safeProviderRole = defaultProviderRole.trim().let {
+                        if (it.length >= 2) it.take(60) else "Member"
+                    }
                     onCreate(
                         PropertyListing(
                             title = title.trim(),
@@ -923,16 +932,16 @@ private fun CreateListingSheet(
                             region = region,
                             city = city,
                             suburb = suburb.trim(),
-                            priceAmount = priceText.toLongOrNull() ?: 0L,
+                            priceAmount = (priceText.toLongOrNull() ?: 0L).coerceIn(0L, 500_000_000L),
                             pricePeriod = if (listingType == "rent") "monthly" else "total",
-                            bedrooms = bedroomsText.toLongOrNull() ?: 0L,
-                            bathrooms = bathroomsText.toLongOrNull() ?: 0L,
+                            bedrooms = (bedroomsText.toLongOrNull() ?: 0L).coerceIn(0L, 50L),
+                            bathrooms = (bathroomsText.toLongOrNull() ?: 0L).coerceIn(0L, 50L),
                             parkingSpaces = 2L,
-                            floorAreaSqm = floorAreaText.toLongOrNull() ?: 0L,
+                            floorAreaSqm = (floorAreaText.toLongOrNull() ?: 0L).coerceIn(0L, 100_000L),
                             erfAreaSqm = 500L,
                             furnished = false,
-                            providerName = defaultProviderName,
-                            providerRole = defaultProviderRole,
+                            providerName = safeProviderName,
+                            providerRole = safeProviderRole,
                             verificationLabel = "Email verified",
                             badgeLabel = if (listingType == "development") "New Build" else "Listed",
                             latitude = cityObj?.latitude ?: -22.5609,
@@ -985,6 +994,7 @@ private fun CreateProjectSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
@@ -1056,19 +1066,25 @@ private fun CreateProjectSheet(
             Spacer(modifier = Modifier.height(18.dp))
             Button(
                 onClick = {
+                    val safeBuilder = defaultBuilderName.trim().let {
+                        if (it.length >= 2) it.take(100) else "NamBuild Builder"
+                    }
+                    val safeCompletion = completionText.trim().let {
+                        if (it.length >= 2) it.take(40) else "TBD 2027"
+                    }
                     onCreate(
                         ConstructionProject(
                             title = title.trim(),
                             description = description.trim(),
-                            builderName = defaultBuilderName,
+                            builderName = safeBuilder,
                             projectType = "Residential Development",
                             stage = stage,
                             region = region,
                             city = city,
                             suburb = suburb.trim(),
-                            unitsAvailable = unitsText.toLongOrNull() ?: 1L,
-                            startingPriceAmount = startPriceText.toLongOrNull() ?: 0L,
-                            estimatedCompletion = completionText.trim().ifBlank { "TBD" },
+                            unitsAvailable = (unitsText.toLongOrNull() ?: 1L).coerceIn(1L, 5000L),
+                            startingPriceAmount = (startPriceText.toLongOrNull() ?: 0L).coerceIn(0L, 500_000_000L),
+                            estimatedCompletion = safeCompletion,
                             areaSqm = 165L,
                             status = "published"
                         )

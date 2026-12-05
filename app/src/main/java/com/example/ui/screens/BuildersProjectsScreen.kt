@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.example.R
 import com.example.data.model.BuilderCompany
 import com.example.data.model.ConstructionProject
@@ -490,7 +491,7 @@ private fun BuilderCompanyCard(
                         .clickable {
                             val dialIntent = android.content.Intent(
                                 android.content.Intent.ACTION_DIAL,
-                                android.net.Uri.parse("tel:${builder.phoneNumber}")
+                                "tel:${builder.phoneNumber}".toUri()
                             )
                             try {
                                 dialContext.startActivity(dialIntent)

@@ -27,25 +27,44 @@ jobs:
       - name: Prepare debug keystore and env
         run: |
           if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
           elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -v -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
 
-      - name: Build Debug APK
+      - name: Run tests, lint and assemble Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon
+
+      - name: Sign and verify APK (v1, v2, v3)
+        run: |
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          APK_IN="app/build/outputs/apk/debug/app-debug.apk"
+          APK_OUT="app/build/outputs/apk/debug/NamBuild-debug.apk"
+          "$BUILD_TOOLS_DIR/zipalign" -f -p 4 "$APK_IN" "$APK_OUT"
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            "$APK_OUT"
+          "$BUILD_TOOLS_DIR/zipalign" -c -v 4 "$APK_OUT" > /dev/null
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_OUT"
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: NamBuild-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/NamBuild-debug.apk
           if-no-files-found: error

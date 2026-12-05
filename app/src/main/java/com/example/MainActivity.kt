@@ -6,12 +6,19 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -212,9 +219,10 @@ private fun MarketplaceShell(
         (allListingsState as? UiState.Success)?.data ?: emptyList()
     }
     var selectedListing by remember { mutableStateOf<PropertyListing?>(null) }
-    var showFilterSheet by remember { mutableStateOf(false) }
-    var requestedSavedTab by remember { mutableIntStateOf(0) }
-    var accountPromptFeature by remember { mutableStateOf<String?>(null) }
+    var selectedListingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showFilterSheet by rememberSaveable { mutableStateOf(false) }
+    var requestedSavedTab by rememberSaveable { mutableIntStateOf(0) }
+    var accountPromptFeature by rememberSaveable { mutableStateOf<String?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(actionMessage) {
@@ -241,7 +249,15 @@ private fun MarketplaceShell(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = if (showBottomBar) 88.dp else 8.dp)
+            )
+        }
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -289,6 +305,7 @@ private fun MarketplaceShell(
                         onClearFilters = viewModel::clearFilters,
                         onSelectListing = { listing ->
                             selectedListing = listing
+                            selectedListingId = listing.id
                             viewModel.selectDetailListing(listing.id)
                             navController.navigate(ROUTE_DETAIL)
                         },
@@ -321,6 +338,7 @@ private fun MarketplaceShell(
                         },
                         onSelectListing = { listing ->
                             selectedListing = listing
+                            selectedListingId = listing.id
                             viewModel.selectDetailListing(listing.id)
                             navController.navigate(ROUTE_DETAIL)
                         },
@@ -361,6 +379,7 @@ private fun MarketplaceShell(
                         onRequestSignIn = onRequestSignIn,
                         onSelectListing = { listing ->
                             selectedListing = listing
+                            selectedListingId = listing.id
                             viewModel.selectDetailListing(listing.id)
                             navController.navigate(ROUTE_DETAIL)
                         },
@@ -403,8 +422,27 @@ private fun MarketplaceShell(
                 }
 
                 composable(ROUTE_DETAIL) {
-                    val listing = selectedListing ?: allListings.firstOrNull()
-                    if (listing != null) {
+                    val listing = selectedListingId?.let { id ->
+                        allListings.firstOrNull { it.id == id }
+                    } ?: selectedListing
+                    if (listing == null) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "Listing details unavailable",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Button(onClick = { navController.popBackStack() }) {
+                                    Text("Back to Listings")
+                                }
+                            }
+                        }
+                    } else {
                         LaunchedEffect(listing.id) {
                             viewModel.selectDetailListing(listing.id)
                         }

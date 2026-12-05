@@ -81,26 +81,30 @@ private fun requestCurrentDeviceLocation(
     onResult: (Double, Double) -> Unit,
     onUnavailable: (String) -> Unit
 ) {
-    val client = LocationServices.getFusedLocationProviderClient(context)
-    client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
-        .addOnSuccessListener { location ->
-            if (location != null) {
-                onResult(location.latitude, location.longitude)
-            } else {
-                client.lastLocation.addOnSuccessListener { last ->
-                    if (last != null) {
-                        onResult(last.latitude, last.longitude)
-                    } else {
-                        onUnavailable("Turn on device GPS to detect nearest city.")
+    try {
+        val client = LocationServices.getFusedLocationProviderClient(context)
+        client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+            .addOnSuccessListener { location ->
+                if (location != null) {
+                    onResult(location.latitude, location.longitude)
+                } else {
+                    client.lastLocation.addOnSuccessListener { last ->
+                        if (last != null) {
+                            onResult(last.latitude, last.longitude)
+                        } else {
+                            onUnavailable("Turn on device GPS to detect nearest city.")
+                        }
+                    }.addOnFailureListener {
+                        onUnavailable("Unable to read location right now.")
                     }
-                }.addOnFailureListener {
-                    onUnavailable("Unable to read location right now.")
                 }
             }
-        }
-        .addOnFailureListener {
-            onUnavailable("Unable to access GPS location.")
-        }
+            .addOnFailureListener {
+                onUnavailable("Unable to access GPS location.")
+            }
+    } catch (_: Exception) {
+        onUnavailable("Location services unavailable on this device. Tap any city on the map to filter.")
+    }
 }
 
 @Composable
