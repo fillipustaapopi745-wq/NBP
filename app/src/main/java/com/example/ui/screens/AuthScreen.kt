@@ -199,8 +199,13 @@ fun AuthScreen(
                                 errorMessage = msg
                             },
                             scope = scope,
-                            onAuthCancelled = {
+                            onAuthCancelled = { detail ->
                                 isLoading = false
+                                errorMessage = if (detail.isNullOrBlank()) {
+                                    "Sign-in was cancelled. Please select a Google account to continue."
+                                } else {
+                                    "Sign-in was cancelled ($detail). Please select a Google account to continue."
+                                }
                             }
                         )
                     },

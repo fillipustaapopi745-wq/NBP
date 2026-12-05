@@ -133,7 +133,7 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: (String?) -> Unit = {}
 ) {
     val clientId = defaultWebClientId(context)
     if (clientId == null) {
@@ -161,7 +161,7 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            onAuthCancelled(e.localizedMessage?.takeIf { it.isNotBlank() })
         } catch (e: NoCredentialException) {
             Log.w("Auth", "No Google credentials available on device: ${e.message}", e)
             onAuthError("No Google account available on this device. Add a Google account in device Settings and try again.")

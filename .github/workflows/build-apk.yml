@@ -29,12 +29,20 @@ jobs:
           if [ -f debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
           elif [ ! -f debug.keystore ]; then
+            echo "::warning::debug.keystore.base64 missing! Generating temporary keystore - Google Sign-In will fail unless SHA-1 matches google-services.json."
             keytool -genkeypair -v -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
-          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:"
+          if [ -f app/google-services.json ]; then
+            KEYSTORE_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | sed -n 's/.*SHA1: //p' | tr -d ':\r\n[:space:]' | tr '[:upper:]' '[:lower:]')
+            if [ -n "$KEYSTORE_SHA1" ] && ! grep -qi "$KEYSTORE_SHA1" app/google-services.json; then
+              echo "::error::Keystore SHA-1 ($KEYSTORE_SHA1) does not match certificate_hash in app/google-services.json. Push debug.keystore.base64 or register this SHA-1 in Firebase."
+              exit 1
+            fi
+          fi
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
