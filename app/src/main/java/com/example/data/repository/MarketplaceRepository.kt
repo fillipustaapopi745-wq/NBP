@@ -781,9 +781,7 @@ class MarketplaceRepository(
                     "city" to city,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (cleanCompany != null) {
-                    updates["companyName"] = cleanCompany
-                }
+                updates["companyName"] = cleanCompany ?: FieldValue.delete()
                 docRef.update(updates).await()
             } else {
                 val payload = mutableMapOf<String, Any?>(

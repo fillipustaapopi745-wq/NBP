@@ -47,6 +47,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.data.model.PropertyListing
 import com.example.data.remote.attemptAutoSignIn
 import com.example.data.remote.authStateFlow
+import com.example.data.remote.ensureFirebaseInitialized
 import com.example.data.remote.signOut
 import com.example.data.repository.MarketplaceRepository
 import com.example.ui.components.AccountRequiredDialog
@@ -75,6 +76,7 @@ private const val ROUTE_DETAIL = "property_detail"
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ensureFirebaseInitialized(applicationContext)
         val lightScrim = LightBackground.toArgb()
         val darkScrim = ObsidianBackground.toArgb()
         enableEdgeToEdge(
@@ -113,8 +115,9 @@ private fun NamBuildApp(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit
 ) {
-    val auth = Firebase.auth
     val context = LocalContext.current
+    ensureFirebaseInitialized(context)
+    val auth = Firebase.auth
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)

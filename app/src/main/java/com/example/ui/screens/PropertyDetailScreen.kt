@@ -787,7 +787,7 @@ private fun DirectMessageSheet(
             Spacer(modifier = Modifier.height(14.dp))
             OutlinedTextField(
                 value = message,
-                onValueChange = { if (it.length <= 1500) message = it },
+                onValueChange = { if (it.length <= 1000) message = it },
                 label = { Text("Direct Message") },
                 minLines = 3,
                 modifier = Modifier

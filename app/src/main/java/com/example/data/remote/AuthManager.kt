@@ -1,6 +1,5 @@
 package com.example.data.remote
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -11,11 +10,14 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -29,14 +31,43 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
-@SuppressLint("DiscouragedApi")
+fun ensureFirebaseInitialized(context: Context): Boolean {
+    val appContext = context.applicationContext ?: context
+    if (FirebaseApp.getApps(appContext).isNotEmpty()) {
+        return true
+    }
+    if (FirebaseApp.initializeApp(appContext) != null) {
+        return true
+    }
+    return try {
+        val appId = appContext.getString(R.string.google_app_id).takeIf(String::isNotBlank) ?: return false
+        val apiKey = appContext.getString(R.string.google_api_key).takeIf(String::isNotBlank) ?: return false
+        val projectId = appContext.getString(R.string.project_id).takeIf(String::isNotBlank) ?: return false
+        val senderId = runCatching { appContext.getString(R.string.gcm_defaultSenderId) }.getOrNull()
+        val bucket = runCatching { appContext.getString(R.string.google_storage_bucket) }.getOrNull()
+        val options = FirebaseOptions.Builder()
+            .setApplicationId(appId)
+            .setApiKey(apiKey)
+            .setProjectId(projectId)
+            .apply {
+                if (!senderId.isNullOrBlank()) setGcmSenderId(senderId)
+                if (!bucket.isNullOrBlank()) setStorageBucket(bucket)
+            }
+            .build()
+        FirebaseApp.initializeApp(appContext, options)
+        FirebaseApp.getApps(appContext).isNotEmpty()
+    } catch (e: Exception) {
+        Log.e("FirebaseInit", "Unable to initialize FirebaseApp from resources", e)
+        false
+    }
+}
+
 private fun defaultWebClientId(context: Context): String? {
-    val resourceId = context.resources.getIdentifier(
-        "default_web_client_id",
-        "string",
-        context.packageName
-    )
-    return if (resourceId == 0) null else context.getString(resourceId).takeIf(String::isNotBlank)
+    return try {
+        context.getString(R.string.default_web_client_id).takeIf(String::isNotBlank)
+    } catch (_: Exception) {
+        null
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

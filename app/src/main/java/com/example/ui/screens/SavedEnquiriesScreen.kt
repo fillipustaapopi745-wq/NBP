@@ -575,7 +575,7 @@ private fun ChatThreadView(
         ) {
             OutlinedTextField(
                 value = replyDraft,
-                onValueChange = { if (it.length <= 1500) replyDraft = it },
+                onValueChange = { if (it.length <= 1000) replyDraft = it },
                 placeholder = { Text("Write a message...") },
                 maxLines = 3,
                 modifier = Modifier
