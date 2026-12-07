@@ -404,6 +404,7 @@ fun WorkspaceScreen(
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem()
                         .border(
                             1.dp,
                             if (isUrgent) colors.error.copy(alpha = 0.6f) else colors.outline,

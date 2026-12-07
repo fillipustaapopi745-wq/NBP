@@ -6,8 +6,22 @@
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.8"
+        android:strokeWidth="2.0"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M3,10.5L12,3L21,10.5V20C21,20.55 20.55,21 20,21H15V14H9V21H4C3.45,21 3,20.55 3,20V10.5Z" />
+        android:pathData="M2.5,11L12,3.2L21.5,11" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5,9.5V20C5,20.55 5.45,21 6,21H18C18.55,21 19,20.55 19,20V9.5" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9.5,21V14.5C9.5,13.95 9.95,13.5 10.5,13.5H13.5C14.05,13.5 14.5,13.95 14.5,14.5V21" />
 </vector>

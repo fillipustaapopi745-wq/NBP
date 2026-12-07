@@ -68,6 +68,7 @@ fun SavedEnquiriesScreen(
     activeMessages: List<DirectMessage>,
     allListings: List<PropertyListing>,
     initialTab: Int = 0,
+    tabRequestNonce: Int = 0,
     onRequestSignIn: () -> Unit,
     onSelectListing: (PropertyListing) -> Unit,
     onRemoveFavourite: (PropertyListing) -> Unit,
@@ -75,13 +76,13 @@ fun SavedEnquiriesScreen(
     onSendReply: (Conversation, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     val colors = MaterialTheme.colorScheme
 
-    LaunchedEffect(initialTab, selectedConversationId) {
+    LaunchedEffect(tabRequestNonce, selectedConversationId) {
         if (selectedConversationId != null) {
             selectedTab = 1
-        } else if (initialTab in 0..2) {
+        } else if (tabRequestNonce > 0 && initialTab in 0..2) {
             selectedTab = initialTab
         }
     }
@@ -192,7 +193,7 @@ fun SavedEnquiriesScreen(
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 112.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(
                             items = favourites,
@@ -200,15 +201,21 @@ fun SavedEnquiriesScreen(
                             contentType = { "favourite_row" }
                         ) { fav ->
                             val matchedListing = allListings.firstOrNull { it.id == fav.listingId }
+                            val fallbackListing = matchedListing ?: PropertyListing(
+                                id = fav.listingId,
+                                title = fav.title,
+                                city = fav.city,
+                                region = fav.region,
+                                priceAmount = fav.priceAmount
+                            )
                             Surface(
                                 color = colors.surfaceContainer,
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .border(1.dp, colors.outline, RoundedCornerShape(20.dp))
-                                    .clickable(enabled = matchedListing != null) {
-                                        matchedListing?.let(onSelectListing)
-                                    }
+                                    .animateItem()
+                                    .border(1.dp, colors.outline, RoundedCornerShape(18.dp))
+                                    .clickable { onSelectListing(fallbackListing) }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
@@ -304,6 +311,7 @@ fun SavedEnquiriesScreen(
                                 shape = RoundedCornerShape(20.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .animateItem()
                                     .border(1.dp, colors.outline, RoundedCornerShape(20.dp))
                                     .clickable { onSelectConversation(conv.id) }
                                     .testTag("conversation_card_${conv.id}")
@@ -393,6 +401,7 @@ fun SavedEnquiriesScreen(
                                 shape = RoundedCornerShape(20.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .animateItem()
                                     .border(1.dp, colors.outline, RoundedCornerShape(20.dp))
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
@@ -503,7 +512,15 @@ private fun ChatThreadView(
             }
         }
 
+        val chatListState = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(messages.size) {
+            if (messages.isNotEmpty()) {
+                chatListState.animateScrollToItem(messages.lastIndex)
+            }
+        }
+
         LazyColumn(
+            state = chatListState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),

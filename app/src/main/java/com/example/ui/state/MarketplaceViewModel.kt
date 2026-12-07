@@ -454,6 +454,14 @@ class MarketplaceViewModel(
         )
     }
 
+    fun clearLocationFilter() {
+        _filterState.value = _filterState.value.copy(
+            selectedRegion = null,
+            selectedCity = null,
+            radiusKm = null
+        )
+    }
+
     fun selectCategory(category: PropertyCategory) {
         _filterState.value = _filterState.value.copy(selectedCategory = category)
     }

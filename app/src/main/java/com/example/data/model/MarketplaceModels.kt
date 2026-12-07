@@ -9,13 +9,13 @@ import com.google.firebase.firestore.ServerTimestamp
 import java.util.Date
 import kotlin.math.ceil
 
-enum class PropertyCategory(val key: String, val label: String) {
-    ALL("all", "All"),
-    HOUSE("house", "House"),
-    APARTMENT("apartment", "Apartment"),
-    ERF_LAND("erf_land", "Erf / Land"),
-    TOWNHOUSE("townhouse", "Townhouse"),
-    COMMERCIAL("commercial", "Commercial");
+enum class PropertyCategory(val key: String, val label: String, val shortLabel: String) {
+    ALL("all", "All", "All"),
+    HOUSE("house", "House", "House"),
+    APARTMENT("apartment", "Apartment", "Flat"),
+    ERF_LAND("erf_land", "Erf / Land", "Land"),
+    TOWNHOUSE("townhouse", "Townhouse", "Duplex"),
+    COMMERCIAL("commercial", "Commercial", "Retail");
 
     companion object {
         fun fromKey(key: String?): PropertyCategory =

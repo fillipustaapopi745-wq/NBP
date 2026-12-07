@@ -1,33 +1,43 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.state.MainDestination
 
@@ -41,38 +51,52 @@ fun FloatingBottomBar(
     val barBorder = MaterialTheme.colorScheme.outline
     val activeBg = MaterialTheme.colorScheme.primary
     val activeTint = MaterialTheme.colorScheme.onPrimary
-    val inactiveTint = MaterialTheme.colorScheme.onSurface
+    val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp)
-                .shadow(16.dp, RoundedCornerShape(34.dp))
-                .clip(RoundedCornerShape(34.dp))
-                .background(barColor)
-                .border(1.dp, barBorder, RoundedCornerShape(34.dp))
-                .padding(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .height(66.dp)
+                .shadow(16.dp, RoundedCornerShape(33.dp))
+                .clip(RoundedCornerShape(33.dp))
+                .background(barColor.copy(alpha = 0.98f))
+                .border(1.dp, barBorder, RoundedCornerShape(33.dp))
+                // Consume stray background touches on the pill so taps never leak through to map/list
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MainDestination.entries.forEach { destination ->
                 val isSelected = destination == currentDestination
-                val circleColor by animateColorAsState(
+                val pillColor by animateColorAsState(
                     targetValue = if (isSelected) activeBg else Color.Transparent,
-                    animationSpec = spring(),
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
                     label = "nav_pill_bg"
                 )
                 val iconTint by animateColorAsState(
                     targetValue = if (isSelected) activeTint else inactiveTint,
-                    animationSpec = spring(),
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
                     label = "nav_icon_tint"
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.06f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "nav_icon_scale"
                 )
                 val iconRes = when (destination) {
                     MainDestination.EXPLORE -> R.drawable.ic_home
@@ -81,23 +105,47 @@ fun FloatingBottomBar(
                     MainDestination.SAVED -> R.drawable.ic_bookmark
                     MainDestination.WORKSPACE -> R.drawable.ic_workspace
                 }
+                val shortLabel = when (destination) {
+                    MainDestination.EXPLORE -> "Home"
+                    MainDestination.MAP -> "Search"
+                    MainDestination.BUILDERS -> "Builders"
+                    MainDestination.SAVED -> "Saved"
+                    MainDestination.WORKSPACE -> "Work"
+                }
 
                 Box(
                     modifier = Modifier
-                        .size(50.dp)
+                        .weight(1f)
+                        .fillMaxHeight()
                         .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(circleColor)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(pillColor)
                         .clickable { onSelectDestination(destination) }
                         .testTag("nav_${destination.route}"),
                     contentAlignment = Alignment.Center
                 ) {
-                    SvgIcon(
-                        resId = iconRes,
-                        contentDescription = destination.label,
-                        tint = iconTint,
-                        size = 22.dp
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.scale(iconScale)
+                    ) {
+                        SvgIcon(
+                            resId = iconRes,
+                            contentDescription = destination.label,
+                            tint = iconTint,
+                            size = 20.dp
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = shortLabel,
+                            fontSize = 10.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = iconTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

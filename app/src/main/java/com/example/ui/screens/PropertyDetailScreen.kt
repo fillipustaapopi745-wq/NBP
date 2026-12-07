@@ -441,14 +441,19 @@ fun PropertyDetailScreen(
 
                 val tabText = when (selectedSpecTab) {
                     0 -> listing.description
-                    1 -> "Located in ${listing.suburb}, ${listing.city} (${listing.region} Region). Floor area ${listing.floorAreaSqm} m2, Erf size ${listing.erfAreaSqm} m2."
+                    1 -> "Located in ${listing.suburb}, ${listing.city} (${listing.region} Region). Floor area ${listing.floorAreaSqm} m², Erf size ${listing.erfAreaSqm} m²."
                     else -> "Listed by ${listing.providerName} (${listing.providerRole}). Verification: ${listing.verificationLabel}."
                 }
-                Text(
-                    text = tabText,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.onSurfaceVariant
-                )
+                androidx.compose.animation.AnimatedContent(
+                    targetState = tabText,
+                    label = "detail_spec_tab_content"
+                ) { contentText ->
+                    Text(
+                        text = contentText,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.onSurfaceVariant
+                    )
+                }
             }
         }
 

@@ -105,4 +105,21 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("account_required_dismiss_button").performClick()
         composeTestRule.waitForIdle()
     }
+
+    @Test
+    fun `returning home from search via top search button and bottom bar always responds`() {
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("category_chip_house").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("explore_search_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("interactive_namibia_map").assertExists()
+        composeTestRule.onNodeWithTag("map_layers_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("nav_explore").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("explore_location_chip").assertExists()
+    }
 }

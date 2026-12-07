@@ -196,6 +196,8 @@ private fun MarketplaceShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: MainDestination.EXPLORE.route
     val scope = rememberCoroutineScope()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val exploreListState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     val filteredListingsState by viewModel.filteredListings.collectAsStateWithLifecycle()
     val allListingsState by viewModel.listingsState.collectAsStateWithLifecycle()
@@ -225,6 +227,7 @@ private fun MarketplaceShell(
     var selectedListingId by rememberSaveable { mutableStateOf<String?>(null) }
     var showFilterSheet by rememberSaveable { mutableStateOf(false) }
     var requestedSavedTab by rememberSaveable { mutableIntStateOf(0) }
+    var savedTabRequestNonce by rememberSaveable { mutableIntStateOf(0) }
     var accountPromptFeature by rememberSaveable { mutableStateOf<String?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -242,6 +245,55 @@ private fun MarketplaceShell(
             .take(2)
             .joinToString("") { it.first().uppercase() }
             .ifBlank { "NB" }
+    }
+
+    fun navigateToDestination(destination: MainDestination, savedTabOverride: Int? = null) {
+        focusManager.clearFocus(force = true)
+        if (destination == MainDestination.SAVED) {
+            requestedSavedTab = savedTabOverride ?: 0
+            savedTabRequestNonce++
+            if (savedTabOverride == null) {
+                viewModel.selectConversation(null)
+            }
+        }
+        val activeRoute = navController.currentBackStackEntry?.destination?.route
+        if (activeRoute == destination.route) {
+            if (destination == MainDestination.EXPLORE) {
+                scope.launch { exploreListState.animateScrollToItem(0) }
+            }
+            return
+        }
+        if (destination == MainDestination.EXPLORE) {
+            val popped = navController.popBackStack(MainDestination.EXPLORE.route, inclusive = false)
+            if (!popped) {
+                navController.navigate(MainDestination.EXPLORE.route) {
+                    popUpTo(navController.graph.startDestinationId) {
+                        inclusive = false
+                    }
+                    launchSingleTop = true
+                }
+            }
+        } else {
+            navController.navigate(destination.route) {
+                popUpTo(MainDestination.EXPLORE.route) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
+    fun openListingDetail(listing: PropertyListing) {
+        focusManager.clearFocus(force = true)
+        selectedListing = listing
+        selectedListingId = listing.id
+        viewModel.selectDetailListing(listing.id)
+        if (navController.currentBackStackEntry?.destination?.route != ROUTE_DETAIL) {
+            navController.navigate(ROUTE_DETAIL) {
+                launchSingleTop = true
+            }
+        }
     }
 
     val activeNavDestination = MainDestination.entries.firstOrNull { it.route == currentRoute }
@@ -270,6 +322,26 @@ private fun MarketplaceShell(
             NavHost(
                 navController = navController,
                 startDestination = MainDestination.EXPLORE.route,
+                enterTransition = {
+                    androidx.compose.animation.fadeIn(
+                        animationSpec = androidx.compose.animation.core.tween(200)
+                    )
+                },
+                exitTransition = {
+                    androidx.compose.animation.fadeOut(
+                        animationSpec = androidx.compose.animation.core.tween(160)
+                    )
+                },
+                popEnterTransition = {
+                    androidx.compose.animation.fadeIn(
+                        animationSpec = androidx.compose.animation.core.tween(200)
+                    )
+                },
+                popExitTransition = {
+                    androidx.compose.animation.fadeOut(
+                        animationSpec = androidx.compose.animation.core.tween(160)
+                    )
+                },
                 modifier = Modifier.fillMaxSize()
             ) {
                 composable(MainDestination.EXPLORE.route) {
@@ -284,34 +356,19 @@ private fun MarketplaceShell(
                         expiringOrExpiredCount = expiringOrExpiredListings.size,
                         userInitials = initials,
                         isDarkTheme = isDarkTheme,
+                        listState = exploreListState,
                         onToggleTheme = onToggleTheme,
                         onRequestSignIn = onRequestSignIn,
                         onSelectCategory = viewModel::selectCategory,
                         onOpenLocationFilter = { showFilterSheet = true },
-                        onOpenMapSearch = {
-                            navController.navigate(MainDestination.MAP.route) {
-                                launchSingleTop = true
-                            }
-                        },
+                        onOpenMapSearch = { navigateToDestination(MainDestination.MAP) },
                         onOpenSaved = {
-                            requestedSavedTab = if (conversations.isNotEmpty() && favourites.isEmpty()) 1 else 0
-                            viewModel.selectConversation(null)
-                            navController.navigate(MainDestination.SAVED.route) {
-                                launchSingleTop = true
-                            }
+                            val tab = if (conversations.isNotEmpty() && favourites.isEmpty()) 1 else 0
+                            navigateToDestination(MainDestination.SAVED, savedTabOverride = tab)
                         },
-                        onOpenWorkspace = {
-                            navController.navigate(MainDestination.WORKSPACE.route) {
-                                launchSingleTop = true
-                            }
-                        },
+                        onOpenWorkspace = { navigateToDestination(MainDestination.WORKSPACE) },
                         onClearFilters = viewModel::clearFilters,
-                        onSelectListing = { listing ->
-                            selectedListing = listing
-                            selectedListingId = listing.id
-                            viewModel.selectDetailListing(listing.id)
-                            navController.navigate(ROUTE_DETAIL)
-                        },
+                        onSelectListing = ::openListingDetail,
                         onToggleSave = { listing, isSaved ->
                             if (!isSignedIn) accountPromptFeature = "Save Property"
                             else viewModel.toggleFavourite(listing, isSaved)
@@ -335,16 +392,13 @@ private fun MarketplaceShell(
                         onSearchQueryChange = viewModel::updateSearchQuery,
                         onOpenFilterSheet = { showFilterSheet = true },
                         onSelectMajorCity = viewModel::selectMajorCity,
+                        onClearLocationFilter = viewModel::clearLocationFilter,
+                        onClearAllFilters = viewModel::clearFilters,
                         onGpsLocationFound = viewModel::updateUserGpsLocation,
                         onShowMessage = { msg ->
                             scope.launch { snackbarHostState.showSnackbar(msg) }
                         },
-                        onSelectListing = { listing ->
-                            selectedListing = listing
-                            selectedListingId = listing.id
-                            viewModel.selectDetailListing(listing.id)
-                            navController.navigate(ROUTE_DETAIL)
-                        },
+                        onSelectListing = ::openListingDetail,
                         onToggleSave = { listing, isSaved ->
                             if (!isSignedIn) accountPromptFeature = "Save Property"
                             else viewModel.toggleFavourite(listing, isSaved)
@@ -364,6 +418,9 @@ private fun MarketplaceShell(
                         filterState = filterState,
                         onOpenFilterSheet = { showFilterSheet = true },
                         onRequireAccount = { featureName -> accountPromptFeature = featureName },
+                        onShowMessage = { msg ->
+                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                        },
                         onSubmitQuoteRequest = viewModel::submitEnquiry
                     )
                 }
@@ -379,13 +436,9 @@ private fun MarketplaceShell(
                         activeMessages = activeMessages,
                         allListings = allListings,
                         initialTab = requestedSavedTab,
+                        tabRequestNonce = savedTabRequestNonce,
                         onRequestSignIn = onRequestSignIn,
-                        onSelectListing = { listing ->
-                            selectedListing = listing
-                            selectedListingId = listing.id
-                            viewModel.selectDetailListing(listing.id)
-                            navController.navigate(ROUTE_DETAIL)
-                        },
+                        onSelectListing = ::openListingDetail,
                         onRemoveFavourite = { listing ->
                             if (!isSignedIn) accountPromptFeature = "Save Property"
                             else viewModel.toggleFavourite(listing, isCurrentlySaved = true)
@@ -424,10 +477,33 @@ private fun MarketplaceShell(
                     )
                 }
 
-                composable(ROUTE_DETAIL) {
+                composable(
+                    route = ROUTE_DETAIL,
+                    enterTransition = {
+                        androidx.compose.animation.fadeIn(
+                            animationSpec = androidx.compose.animation.core.tween(220)
+                        ) + androidx.compose.animation.slideInVertically(
+                            animationSpec = androidx.compose.animation.core.tween(220)
+                        ) { it / 12 }
+                    },
+                    popExitTransition = {
+                        androidx.compose.animation.fadeOut(
+                            animationSpec = androidx.compose.animation.core.tween(180)
+                        ) + androidx.compose.animation.slideOutVertically(
+                            animationSpec = androidx.compose.animation.core.tween(180)
+                        ) { it / 12 }
+                    }
+                ) {
                     val listing = selectedListingId?.let { id ->
                         allListings.firstOrNull { it.id == id }
                     } ?: selectedListing
+                    val safePopBack: () -> Unit = {
+                        if (navController.currentBackStackEntry?.destination?.route == ROUTE_DETAIL &&
+                            navController.previousBackStackEntry != null
+                        ) {
+                            navController.popBackStack()
+                        }
+                    }
                     if (listing == null) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -440,7 +516,7 @@ private fun MarketplaceShell(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
-                                Button(onClick = { navController.popBackStack() }) {
+                                Button(onClick = safePopBack) {
                                     Text("Back to Listings")
                                 }
                             }
@@ -462,7 +538,7 @@ private fun MarketplaceShell(
                             isLiked = isLiked,
                             likeCount = likeCount,
                             comments = activeListingComments,
-                            onBack = { navController.popBackStack() },
+                            onBack = safePopBack,
                             onToggleSave = { viewModel.toggleFavourite(listing, isSaved) },
                             onToggleLike = { viewModel.toggleLike(listing, isLiked) },
                             onAddComment = { text ->
@@ -471,10 +547,7 @@ private fun MarketplaceShell(
                             onDeleteComment = viewModel::deleteComment,
                             onOpenOnMap = {
                                 viewModel.selectMajorCity(listing.city)
-                                navController.navigate(MainDestination.MAP.route) {
-                                    popUpTo(MainDestination.EXPLORE.route)
-                                    launchSingleTop = true
-                                }
+                                navigateToDestination(MainDestination.MAP)
                             },
                             onSendDirectMessage = { text ->
                                 viewModel.sendMessageToListing(
@@ -482,13 +555,7 @@ private fun MarketplaceShell(
                                     senderName = activeSenderName,
                                     text = text
                                 ) {
-                                    requestedSavedTab = 1
-                                    navController.navigate(MainDestination.SAVED.route) {
-                                        popUpTo(MainDestination.EXPLORE.route) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                    }
+                                    navigateToDestination(MainDestination.SAVED, savedTabOverride = 1)
                                 }
                             },
                             onSubmitEnquiry = { channel, message ->
@@ -513,17 +580,7 @@ private fun MarketplaceShell(
                 FloatingBottomBar(
                     currentDestination = activeNavDestination,
                     onSelectDestination = { destination ->
-                        if (destination == MainDestination.SAVED) {
-                            requestedSavedTab = 0
-                            viewModel.selectConversation(null)
-                        }
-                        navController.navigate(destination.route) {
-                            popUpTo(MainDestination.EXPLORE.route) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                        navigateToDestination(destination)
                     },
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )

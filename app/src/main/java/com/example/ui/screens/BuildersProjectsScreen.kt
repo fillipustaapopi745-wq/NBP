@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,12 +35,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +66,7 @@ fun BuildersProjectsScreen(
     filterState: MarketplaceFilterState,
     onOpenFilterSheet: () -> Unit,
     onRequireAccount: (String) -> Unit,
+    onShowMessage: (String) -> Unit = {},
     onSubmitQuoteRequest: (
         targetId: String,
         targetTitle: String,
@@ -76,8 +79,8 @@ fun BuildersProjectsScreen(
     ) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var quoteTarget by remember { mutableStateOf<QuoteTarget?>(null) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var quoteTarget by rememberSaveable { mutableStateOf<QuoteTarget?>(null) }
     val colors = MaterialTheme.colorScheme
 
     Column(
@@ -89,19 +92,19 @@ fun BuildersProjectsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
                 Text(
                     text = "Build & Develop",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurfaceVariant
                 )
                 Text(
                     text = "Projects & Builders",
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = colors.onBackground
                 )
             }
@@ -145,7 +148,7 @@ fun BuildersProjectsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (selectedTab == 0) {
             when (projectsState) {
@@ -170,30 +173,43 @@ fun BuildersProjectsScreen(
                             project.city.equals(filterState.selectedCity, ignoreCase = true)
                         matchesRegion && matchesCity
                     }
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 112.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        items(filteredProjects, key = { it.id }) { project ->
-                            ConstructionProjectCard(
-                                project = project,
-                                onRequestInfo = {
-                                    if (!isSignedIn) {
-                                        onRequireAccount("Request Project Plans & Quote")
-                                    } else {
-                                        quoteTarget = QuoteTarget(
-                                            id = project.id,
-                                            title = project.title,
-                                            type = "project",
-                                            provider = project.builderName,
-                                            city = project.city,
-                                            region = project.region,
-                                            defaultMessage = "Requesting unit availability, floor plans, and build timeline for ${project.title}."
-                                        )
-                                    }
-                                }
-                            )
+                    if (filteredProjects.isEmpty()) {
+                        EmptyBuildersFilterCard(
+                            title = "No construction projects in this filter",
+                            subtitle = "Try switching to All Regions or clearing your city filter.",
+                            onOpenFilterSheet = onOpenFilterSheet
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 112.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(filteredProjects, key = { it.id }) { project ->
+                                ConstructionProjectCard(
+                                    project = project,
+                                    onRequestInfo = {
+                                        if (!isSignedIn) {
+                                            onRequireAccount("Request Project Plans & Quote")
+                                        } else {
+                                            quoteTarget = QuoteTarget(
+                                                id = project.id,
+                                                title = project.title,
+                                                type = "project",
+                                                provider = project.builderName,
+                                                city = project.city,
+                                                region = project.region,
+                                                defaultMessage = "Requesting unit availability, floor plans, and build timeline for ${project.title}."
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = spring(),
+                                        fadeOutSpec = spring(),
+                                        placementSpec = spring()
+                                    )
+                                )
+                            }
                         }
                     }
                 }
@@ -207,30 +223,44 @@ fun BuildersProjectsScreen(
                     builder.serviceCities.any { it.equals(filterState.selectedCity, ignoreCase = true) }
                 matchesRegion && matchesCity
             }
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 112.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                items(filteredBuilders, key = { it.id }) { builder ->
-                    BuilderCompanyCard(
-                        builder = builder,
-                        onRequestQuote = {
-                            if (!isSignedIn) {
-                                onRequireAccount("Request Build Quote")
-                            } else {
-                                quoteTarget = QuoteTarget(
-                                    id = builder.id,
-                                    title = "Custom Build Quotation",
-                                    type = "builder",
-                                    provider = builder.name,
-                                    city = builder.primaryCity,
-                                    region = builder.region,
-                                    defaultMessage = "Hello ${builder.name}, I would like a construction quotation for a project in ${builder.primaryCity}."
-                                )
-                            }
-                        }
-                    )
+            if (filteredBuilders.isEmpty()) {
+                EmptyBuildersFilterCard(
+                    title = "No builders in this city filter",
+                    subtitle = "Tap Filter to choose another Namibian city or view all builders.",
+                    onOpenFilterSheet = onOpenFilterSheet
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 112.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(filteredBuilders, key = { it.id }) { builder ->
+                        BuilderCompanyCard(
+                            builder = builder,
+                            onShowMessage = onShowMessage,
+                            onRequestQuote = {
+                                if (!isSignedIn) {
+                                    onRequireAccount("Request Build Quote")
+                                } else {
+                                    quoteTarget = QuoteTarget(
+                                        id = builder.id,
+                                        title = "Custom Build Quotation",
+                                        type = "builder",
+                                        provider = builder.name,
+                                        city = builder.primaryCity,
+                                        region = builder.region,
+                                        defaultMessage = "Hello ${builder.name}, I would like a construction quotation for a project in ${builder.primaryCity}."
+                                    )
+                                }
+                            },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = spring(),
+                                fadeOutSpec = spring(),
+                                placementSpec = spring()
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -258,6 +288,65 @@ fun BuildersProjectsScreen(
     }
 }
 
+@Composable
+private fun EmptyBuildersFilterCard(
+    title: String,
+    subtitle: String,
+    onOpenFilterSheet: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = colors.surfaceContainer,
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, colors.outline, RoundedCornerShape(24.dp))
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                SvgIcon(
+                    resId = R.drawable.ic_builders,
+                    contentDescription = null,
+                    tint = colors.onPrimaryContainer,
+                    size = 32.dp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Button(
+                    onClick = onOpenFilterSheet,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary
+                    )
+                ) {
+                    Text("Change Location Filter", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@android.annotation.SuppressLint("ParcelCreator")
 private data class QuoteTarget(
     val id: String,
     val title: String,
@@ -266,28 +355,29 @@ private data class QuoteTarget(
     val city: String,
     val region: String,
     val defaultMessage: String
-)
+) : java.io.Serializable
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConstructionProjectCard(
     project: ConstructionProject,
-    onRequestInfo: () -> Unit
+    onRequestInfo: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
         color = colors.surfaceContainer,
-        shape = RoundedCornerShape(24.dp),
-        modifier = Modifier
+        shape = RoundedCornerShape(22.dp),
+        modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, colors.outline, RoundedCornerShape(24.dp))
+            .border(1.dp, colors.outline, RoundedCornerShape(22.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(155.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .height(148.dp)
+                    .clip(RoundedCornerShape(16.dp))
             ) {
                 PropertyPhoto(
                     propertyType = "development",
@@ -303,7 +393,7 @@ private fun ConstructionProjectCard(
                         .clip(RoundedCornerShape(50))
                         .background(colors.surface.copy(alpha = 0.92f))
                         .border(1.dp, colors.outline, RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = ProjectStage.fromKey(project.stage).label,
@@ -317,7 +407,7 @@ private fun ConstructionProjectCard(
                         .padding(10.dp)
                         .clip(RoundedCornerShape(50))
                         .background(colors.primary)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = "From ${Formatters.formatCompactNamb(project.startingPriceAmount)}",
@@ -349,14 +439,14 @@ private fun ConstructionProjectCard(
                 color = colors.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SpecChip(iconRes = R.drawable.ic_layers, text = "${project.unitsAvailable} Units")
-                SpecChip(iconRes = R.drawable.ic_area, text = "${project.areaSqm} m2")
+                SpecChip(iconRes = R.drawable.ic_area, text = "${project.areaSqm} m²")
                 SpecChip(iconRes = R.drawable.ic_builders, text = project.estimatedCompletion)
             }
 
@@ -384,15 +474,17 @@ private fun ConstructionProjectCard(
 @Composable
 private fun BuilderCompanyCard(
     builder: BuilderCompany,
-    onRequestQuote: () -> Unit
+    onShowMessage: (String) -> Unit,
+    onRequestQuote: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
         color = colors.surfaceContainer,
-        shape = RoundedCornerShape(24.dp),
-        modifier = Modifier
+        shape = RoundedCornerShape(22.dp),
+        modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, colors.outline, RoundedCornerShape(24.dp))
+            .border(1.dp, colors.outline, RoundedCornerShape(22.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -460,7 +552,7 @@ private fun BuilderCompanyCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            val dialContext = androidx.compose.ui.platform.LocalContext.current
+            val dialContext = LocalContext.current
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -496,6 +588,7 @@ private fun BuilderCompanyCard(
                             try {
                                 dialContext.startActivity(dialIntent)
                             } catch (_: Exception) {
+                                onShowMessage("Call ${builder.name} at ${builder.phoneNumber}")
                             }
                         },
                     contentAlignment = Alignment.Center

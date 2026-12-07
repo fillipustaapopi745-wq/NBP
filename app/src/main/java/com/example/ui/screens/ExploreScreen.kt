@@ -1,9 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +21,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,11 +33,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.PropertyCategory
@@ -56,6 +61,7 @@ fun ExploreScreen(
     expiringOrExpiredCount: Int,
     userInitials: String,
     isDarkTheme: Boolean,
+    listState: LazyListState = rememberLazyListState(),
     onToggleTheme: () -> Unit,
     onRequestSignIn: () -> Unit,
     onSelectCategory: (PropertyCategory) -> Unit,
@@ -80,7 +86,7 @@ fun ExploreScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -178,12 +184,12 @@ fun ExploreScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Made for Namibia",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurfaceVariant
                 )
                 Text(
                     text = "Explore Properties",
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = colors.onBackground
                 )
             }
@@ -196,7 +202,7 @@ fun ExploreScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Row(
             modifier = Modifier
@@ -206,7 +212,7 @@ fun ExploreScreen(
                 .background(colors.surfaceContainer)
                 .border(1.dp, colors.outline, RoundedCornerShape(50))
                 .clickable(onClick = onOpenLocationFilter)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
                 .testTag("explore_location_chip"),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -219,7 +225,7 @@ fun ExploreScreen(
                     resId = R.drawable.ic_map_pin,
                     contentDescription = null,
                     tint = colors.onPrimaryContainer,
-                    size = 18.dp
+                    size = 16.dp
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 val locationSummary = when {
@@ -228,82 +234,90 @@ fun ExploreScreen(
                     filterState.selectedCity != null ->
                         "${filterState.selectedCity}, ${filterState.selectedRegion ?: ""}"
                     filterState.selectedRegion != null ->
-                        "${filterState.selectedRegion} Region • Major Cities"
+                        "${filterState.selectedRegion} • Major Cities"
                     else -> "All 14 Regions • Major Cities"
                 }
                 Text(
                     text = locationSummary,
                     style = MaterialTheme.typography.labelLarge,
-                    color = colors.onSurface
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             SvgIcon(
                 resId = R.drawable.ic_chevron_down,
                 contentDescription = "Select region or major city",
                 tint = colors.onSurfaceVariant,
-                size = 18.dp
+                size = 16.dp
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            PropertyCategory.entries.forEach { category ->
+            items(PropertyCategory.entries, key = { it.key }) { category ->
                 val selected = filterState.selectedCategory == category
                 val iconRes = when (category) {
                     PropertyCategory.ALL -> R.drawable.ic_category_all
                     PropertyCategory.HOUSE -> R.drawable.ic_home
                     PropertyCategory.APARTMENT -> R.drawable.ic_category_apartment
                     PropertyCategory.ERF_LAND -> R.drawable.ic_category_land
-                    PropertyCategory.TOWNHOUSE -> R.drawable.ic_builders
-                    PropertyCategory.COMMERCIAL -> R.drawable.ic_workspace
+                    PropertyCategory.TOWNHOUSE -> R.drawable.ic_category_townhouse
+                    PropertyCategory.COMMERCIAL -> R.drawable.ic_category_commercial
                 }
+
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.surfaceContainer,
+                    animationSpec = spring(),
+                    label = "cat_pill_bg"
+                )
+                val pillBorder by animateColorAsState(
+                    targetValue = if (selected) colors.primary else colors.outline,
+                    animationSpec = spring(),
+                    label = "cat_pill_border"
+                )
+                val pillContent by animateColorAsState(
+                    targetValue = if (selected) colors.onPrimary else colors.onSurface,
+                    animationSpec = spring(),
+                    label = "cat_pill_content"
+                )
 
                 Row(
                     modifier = Modifier
-                        .height(48.dp)
+                        .height(38.dp)
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(50))
-                        .background(if (selected) colors.primary else colors.surfaceContainer)
-                        .border(1.dp, if (selected) colors.primary else colors.outline, RoundedCornerShape(50))
+                        .background(pillBg)
+                        .border(1.dp, pillBorder, RoundedCornerShape(50))
                         .clickable { onSelectCategory(category) }
-                        .padding(start = 8.dp, end = 16.dp)
+                        .padding(horizontal = 12.dp)
                         .testTag("category_chip_${category.key}"),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (selected) colors.onPrimary.copy(alpha = 0.12f)
-                                else colors.surfaceContainerHigh
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        SvgIcon(
-                            resId = iconRes,
-                            contentDescription = null,
-                            tint = if (selected) colors.onPrimary else colors.onSurface,
-                            size = 18.dp
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    SvgIcon(
+                        resId = iconRes,
+                        contentDescription = null,
+                        tint = pillContent,
+                        size = 15.dp
+                    )
                     Text(
-                        text = category.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) colors.onPrimary else colors.onSurface
+                        text = category.shortLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = pillContent,
+                        maxLines = 1
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         when (listingsState) {
             is UiState.Loading -> {
@@ -348,21 +362,25 @@ fun ExploreScreen(
             is UiState.Success -> {
                 val items = listingsState.data
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("explore_listings_column"),
                     contentPadding = PaddingValues(
                         start = 20.dp,
                         end = 20.dp,
                         bottom = 112.dp
                     ),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (expiringOrExpiredCount > 0) {
-                        item(contentType = "expiry_alert") {
+                        item(key = "expiry_alert", contentType = "expiry_alert") {
                             Surface(
                                 color = colors.error.copy(alpha = 0.10f),
                                 shape = RoundedCornerShape(20.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .animateItem()
                                     .clip(RoundedCornerShape(20.dp))
                                     .border(1.dp, colors.error.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
                                     .clickable(onClick = onOpenWorkspace)
@@ -410,20 +428,23 @@ fun ExploreScreen(
                         }
                     }
 
-                    item(contentType = "section_header") {
+                    item(key = "section_header", contentType = "section_header") {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Recommended for You",
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = colors.onBackground
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     text = "${items.size} listed",
@@ -435,26 +456,34 @@ fun ExploreScreen(
                                     filterState.selectedCategory != PropertyCategory.ALL ||
                                     filterState.selectedListingType != null
                                 ) {
-                                    Text(
-                                        text = "Reset",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.onPrimaryContainer,
+                                    Box(
                                         modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(colors.primaryContainer)
                                             .clickable(onClick = onClearFilters)
-                                            .padding(4.dp)
-                                    )
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .testTag("explore_reset_filters_button")
+                                    ) {
+                                        Text(
+                                            text = "Reset",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.onPrimaryContainer
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
                     if (items.isEmpty()) {
-                        item(contentType = "empty_state") {
+                        item(key = "empty_state", contentType = "empty_state") {
                             Surface(
                                 color = colors.surfaceContainer,
                                 shape = RoundedCornerShape(24.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .animateItem()
                                     .border(1.dp, colors.outline, RoundedCornerShape(24.dp))
                             ) {
                                 Column(
@@ -469,13 +498,13 @@ fun ExploreScreen(
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text(
-                                        text = "No matching properties in this city",
+                                        text = "No matching properties",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = colors.onSurface
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Try widening the straight-line radius or switching to all major cities.",
+                                        text = "Try another category or reset your Namibia city filter.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = colors.onSurfaceVariant
                                     )
@@ -498,7 +527,12 @@ fun ExploreScreen(
                                 isLiked = isLiked,
                                 likeCount = likeCounts[listing.id] ?: 0,
                                 commentCount = commentCounts[listing.id] ?: 0,
-                                onToggleLike = { onToggleLike(listing, isLiked) }
+                                onToggleLike = { onToggleLike(listing, isLiked) },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = spring(),
+                                    fadeOutSpec = spring(),
+                                    placementSpec = spring()
+                                )
                             )
                         }
                     }
