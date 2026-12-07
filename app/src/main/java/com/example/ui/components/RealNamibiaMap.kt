@@ -83,9 +83,8 @@ import kotlin.math.sinh
 import kotlin.math.tan
 
 enum class MapLayerType(val label: String) {
-    STANDARD("Map"),
-    SATELLITE("Satellite"),
-    STREETS("Streets")
+    STREETS("Streets"),
+    SATELLITE("Satellite")
 }
 
 private const val DEFAULT_NAMIBIA_LAT = -22.25
@@ -116,15 +115,13 @@ private fun mercatorNormXToLon(normX: Double): Double {
 
 private fun tileUrlFor(layer: MapLayerType, isDark: Boolean, z: Int, x: Int, y: Int): String {
     return when (layer) {
-        MapLayerType.STANDARD -> if (isDark) {
+        MapLayerType.STREETS -> if (isDark) {
             "https://basemaps.cartocdn.com/dark_all/$z/$x/$y@2x.png"
         } else {
-            "https://basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y@2x.png"
+            "https://tile.openstreetmap.org/$z/$x/$y.png"
         }
         MapLayerType.SATELLITE ->
             "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x"
-        MapLayerType.STREETS ->
-            "https://tile.openstreetmap.org/$z/$x/$y.png"
     }
 }
 
@@ -177,7 +174,7 @@ fun RealNamibiaMap(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    var activeLayer by remember { mutableStateOf(MapLayerType.STANDARD) }
+    var activeLayer by remember { mutableStateOf(MapLayerType.STREETS) }
     var showLayerMenu by remember { mutableStateOf(false) }
     var selectedPinListing by remember { mutableStateOf<PropertyListing?>(null) }
 
@@ -828,8 +825,7 @@ fun RealNamibiaMap(
             Text(
                 text = when (activeLayer) {
                     MapLayerType.SATELLITE -> "Imagery © Esri"
-                    MapLayerType.STREETS -> "© OpenStreetMap"
-                    MapLayerType.STANDARD -> "© Carto • © OSM"
+                    MapLayerType.STREETS -> if (isDark) "© Carto • © OSM" else "© OpenStreetMap"
                 },
                 fontSize = 9.sp,
                 color = if (activeLayer == MapLayerType.SATELLITE || isDark) {
