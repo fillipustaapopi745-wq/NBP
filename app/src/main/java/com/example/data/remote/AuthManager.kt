@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -10,7 +11,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.R
+import com.example.BuildConfig
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -31,20 +32,43 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+@SuppressLint("DiscouragedApi")
+private fun resolveStringResource(context: Context, name: String): String? {
+    val resId = context.resources.getIdentifier(name, "string", context.packageName)
+    if (resId == 0) return null
+    return runCatching { context.getString(resId) }
+        .getOrNull()
+        ?.takeIf(String::isNotBlank)
+}
+
+private fun resolveBuildConfigString(fieldName: String): String? {
+    return runCatching {
+        BuildConfig::class.java.getField(fieldName).get(null) as? String
+    }.getOrNull()?.takeIf(String::isNotBlank)
+}
+
 fun ensureFirebaseInitialized(context: Context): Boolean {
     val appContext = context.applicationContext ?: context
     if (FirebaseApp.getApps(appContext).isNotEmpty()) {
         return true
     }
-    if (FirebaseApp.initializeApp(appContext) != null) {
+    if (runCatching { FirebaseApp.initializeApp(appContext) }.getOrNull() != null) {
         return true
     }
     return try {
-        val appId = appContext.getString(R.string.google_app_id).takeIf(String::isNotBlank) ?: return false
-        val apiKey = appContext.getString(R.string.google_api_key).takeIf(String::isNotBlank) ?: return false
-        val projectId = appContext.getString(R.string.project_id).takeIf(String::isNotBlank) ?: return false
-        val senderId = runCatching { appContext.getString(R.string.gcm_defaultSenderId) }.getOrNull()
-        val bucket = runCatching { appContext.getString(R.string.google_storage_bucket) }.getOrNull()
+        val appId = resolveStringResource(appContext, "google_app_id")
+            ?: resolveBuildConfigString("GOOGLE_APP_ID")
+            ?: return false
+        val apiKey = resolveStringResource(appContext, "google_api_key")
+            ?: resolveBuildConfigString("GOOGLE_API_KEY")
+            ?: return false
+        val projectId = resolveStringResource(appContext, "project_id")
+            ?: resolveBuildConfigString("FIREBASE_PROJECT_ID")
+            ?: return false
+        val senderId = resolveStringResource(appContext, "gcm_defaultSenderId")
+            ?: resolveBuildConfigString("GCM_DEFAULT_SENDER_ID")
+        val bucket = resolveStringResource(appContext, "google_storage_bucket")
+            ?: resolveBuildConfigString("GOOGLE_STORAGE_BUCKET")
         val options = FirebaseOptions.Builder()
             .setApplicationId(appId)
             .setApiKey(apiKey)
@@ -57,17 +81,14 @@ fun ensureFirebaseInitialized(context: Context): Boolean {
         FirebaseApp.initializeApp(appContext, options)
         FirebaseApp.getApps(appContext).isNotEmpty()
     } catch (e: Exception) {
-        Log.e("FirebaseInit", "Unable to initialize FirebaseApp from resources", e)
+        Log.e("FirebaseInit", "Unable to initialize FirebaseApp", e)
         false
     }
 }
 
 private fun defaultWebClientId(context: Context): String? {
-    return try {
-        context.getString(R.string.default_web_client_id).takeIf(String::isNotBlank)
-    } catch (_: Exception) {
-        null
-    }
+    return resolveStringResource(context, "default_web_client_id")
+        ?: resolveBuildConfigString("DEFAULT_WEB_CLIENT_ID")
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -91,6 +112,10 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
+    if (!ensureFirebaseInitialized(context)) {
+        onUnauthenticated()
+        return
+    }
     if (Firebase.auth.currentUser != null) {
         onAuthSuccess()
         return
@@ -135,6 +160,10 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: (String?) -> Unit = {}
 ) {
+    if (!ensureFirebaseInitialized(context)) {
+        onAuthError("Firebase is not configured in this build. Add app/google-services.json and rebuild.")
+        return
+    }
     val clientId = defaultWebClientId(context)
     if (clientId == null) {
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
@@ -184,7 +213,7 @@ fun signOut(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                runCatching { Firebase.auth.signOut() }
                 onSignOutComplete()
             }
         }

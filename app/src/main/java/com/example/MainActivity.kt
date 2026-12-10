@@ -5,6 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -31,9 +35,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,6 +78,7 @@ import com.example.ui.theme.ObsidianBackground
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 private const val ROUTE_DETAIL = "property_detail"
@@ -116,21 +126,26 @@ private fun NamBuildApp(
     onToggleTheme: () -> Unit
 ) {
     val context = LocalContext.current
-    ensureFirebaseInitialized(context)
-    val auth = Firebase.auth
+    val firebaseReady = remember(context) { ensureFirebaseInitialized(context) }
+    val auth = remember(firebaseReady) {
+        if (firebaseReady) runCatching { Firebase.auth }.getOrNull() else null
+    }
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val currentUser by (auth?.authStateFlow() ?: remember { flowOf(null) })
+        .collectAsStateWithLifecycle(initialValue = auth?.currentUser)
     var showAuthScreen by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = { showAuthScreen = false },
-            onUnauthenticated = {},
-            scope = scope
-        )
+    LaunchedEffect(firebaseReady) {
+        if (firebaseReady) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = { showAuthScreen = false },
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
     }
 
     LaunchedEffect(currentUser?.uid) {
@@ -182,10 +197,15 @@ private fun MarketplaceShell(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = if (ensureFirebaseInitialized(app)) {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    FirebaseFirestore.getInstance(databaseId)
+                } else {
+                    null
+                }
+                val firebaseAuth = if (db != null) runCatching { Firebase.auth }.getOrNull() else null
                 MarketplaceViewModel(
-                    repository = MarketplaceRepository(db),
+                    repository = MarketplaceRepository(db = db, auth = firebaseAuth),
                     currentUserId = currentUserId
                 )
             }
@@ -209,6 +229,7 @@ private fun MarketplaceShell(
     val enquiries by viewModel.enquiriesState.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfileState.collectAsStateWithLifecycle()
     val filterState by viewModel.filterState.collectAsStateWithLifecycle()
+    val listingViewMode by viewModel.listingViewMode.collectAsStateWithLifecycle()
     val userLocation by viewModel.userLocation.collectAsStateWithLifecycle()
     val likedListingIds by viewModel.likedListingIds.collectAsStateWithLifecycle()
     val likeCountsByListing by viewModel.likeCountsByListing.collectAsStateWithLifecycle()
@@ -301,6 +322,42 @@ private fun MarketplaceShell(
 
     val inChatThread = isSignedIn && currentRoute == MainDestination.SAVED.route && selectedConversationId != null
     val showBottomBar = currentRoute != ROUTE_DETAIL && !inChatThread
+    var isBottomBarVisible by rememberSaveable { mutableStateOf(true) }
+    val accumulatedScrollY = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+
+    LaunchedEffect(currentRoute, inChatThread, filterState, listingViewMode) {
+        isBottomBarVisible = true
+        accumulatedScrollY.floatValue = 0f
+    }
+
+    val bottomBarScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                val dy = consumed.y
+                if (abs(dy) < 0.5f || abs(consumed.x) > abs(dy)) return Offset.Zero
+                val current = accumulatedScrollY.floatValue
+                val next = if ((dy < 0f && current > 0f) || (dy > 0f && current < 0f)) {
+                    dy
+                } else {
+                    current + dy
+                }
+                accumulatedScrollY.floatValue = next
+                if (next < -24f && isBottomBarVisible) {
+                    isBottomBarVisible = false
+                    accumulatedScrollY.floatValue = 0f
+                } else if (next > 16f && !isBottomBarVisible) {
+                    isBottomBarVisible = true
+                    accumulatedScrollY.floatValue = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -310,13 +367,14 @@ private fun MarketplaceShell(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .padding(bottom = if (showBottomBar) 88.dp else 8.dp)
+                    .padding(bottom = if (showBottomBar && isBottomBarVisible) 88.dp else 8.dp)
             )
         }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(bottomBarScrollConnection)
                 .padding(bottom = if (showBottomBar) 0.dp else innerPadding.calculateBottomPadding())
         ) {
             NavHost(
@@ -356,12 +414,13 @@ private fun MarketplaceShell(
                         expiringOrExpiredCount = expiringOrExpiredListings.size,
                         userInitials = initials,
                         isDarkTheme = isDarkTheme,
+                        listingViewMode = listingViewMode,
                         listState = exploreListState,
                         onToggleTheme = onToggleTheme,
                         onRequestSignIn = onRequestSignIn,
                         onSelectCategory = viewModel::selectCategory,
                         onOpenLocationFilter = { showFilterSheet = true },
-                        onOpenMapSearch = { navigateToDestination(MainDestination.MAP) },
+                        onSelectListingViewMode = viewModel::setListingViewMode,
                         onOpenSaved = {
                             val tab = if (conversations.isNotEmpty() && favourites.isEmpty()) 1 else 0
                             navigateToDestination(MainDestination.SAVED, savedTabOverride = tab)
@@ -577,13 +636,19 @@ private fun MarketplaceShell(
             }
 
             if (showBottomBar) {
-                FloatingBottomBar(
-                    currentDestination = activeNavDestination,
-                    onSelectDestination = { destination ->
-                        navigateToDestination(destination)
-                    },
+                AnimatedVisibility(
+                    visible = isBottomBarVisible,
+                    enter = fadeIn(animationSpec = tween(durationMillis = 220)),
+                    exit = fadeOut(animationSpec = tween(durationMillis = 200)),
                     modifier = Modifier.align(Alignment.BottomCenter)
-                )
+                ) {
+                    FloatingBottomBar(
+                        currentDestination = activeNavDestination,
+                        onSelectDestination = { destination ->
+                            navigateToDestination(destination)
+                        }
+                    )
+                }
             }
         }
     }

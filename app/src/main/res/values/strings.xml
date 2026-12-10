@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">NamBuild</string>
+    <string name="list_view_cd">List view</string>
+    <string name="tiles_view_cd">Tiles view</string>
 </resources>

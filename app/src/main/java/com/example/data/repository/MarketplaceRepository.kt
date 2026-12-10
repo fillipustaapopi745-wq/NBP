@@ -34,29 +34,41 @@ import java.security.MessageDigest
 import java.util.Date
 
 class MarketplaceRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val db: FirebaseFirestore?,
+    private val auth: FirebaseAuth? = runCatching {
+        if (db != null) Firebase.auth else null
+    }.getOrNull()
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        db = if (com.example.data.remote.ensureFirebaseInitialized(context)) {
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
+        } else {
+            null
+        }
     )
 
+    private fun requireDb(): FirebaseFirestore {
+        return db
+            ?: throw IllegalStateException("Firebase is not configured. Add app/google-services.json to enable cloud features.")
+    }
+
     private fun requireUserId(): String {
-        return auth.currentUser?.uid
+        return auth?.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
     }
 
     fun observePublishedListings(): Flow<List<PropertyListing>> = flow {
-        val uid = auth.currentUser?.uid
-        if (uid.isNullOrBlank()) {
+        val uid = auth?.currentUser?.uid
+        val firestore = db
+        if (firestore == null || uid.isNullOrBlank()) {
             emit(NamibiaCatalogSeed.baselineListings)
             return@flow
         }
         val path = "listings"
         emitAll(
-            db.collection(path)
+            firestore.collection(path)
                 .whereEqualTo("status", "published")
                 .snapshots()
                 .map { snapshot ->
@@ -75,7 +87,7 @@ class MarketplaceRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -88,7 +100,7 @@ class MarketplaceRepository(
         check(uid == userId) { "Signed-in user mismatch." }
         val path = "listings"
         emitAll(
-            db.collection(path)
+            requireDb().collection(path)
                 .whereEqualTo("userId", uid)
                 .snapshots()
                 .map { snapshot ->
@@ -103,7 +115,7 @@ class MarketplaceRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -112,14 +124,15 @@ class MarketplaceRepository(
     }
 
     fun observePublishedProjects(): Flow<List<ConstructionProject>> = flow {
-        val uid = auth.currentUser?.uid
-        if (uid.isNullOrBlank()) {
+        val uid = auth?.currentUser?.uid
+        val firestore = db
+        if (firestore == null || uid.isNullOrBlank()) {
             emit(NamibiaCatalogSeed.baselineProjects)
             return@flow
         }
         val path = "projects"
         emitAll(
-            db.collection(path)
+            firestore.collection(path)
                 .whereEqualTo("status", "published")
                 .snapshots()
                 .map { snapshot ->
@@ -137,7 +150,7 @@ class MarketplaceRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -150,7 +163,7 @@ class MarketplaceRepository(
         check(uid == userId) { "Signed-in user mismatch." }
         val path = "projects"
         emitAll(
-            db.collection(path)
+            requireDb().collection(path)
                 .whereEqualTo("userId", uid)
                 .snapshots()
                 .map { snapshot ->
@@ -165,7 +178,7 @@ class MarketplaceRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -178,7 +191,7 @@ class MarketplaceRepository(
         check(uid == userId) { "Signed-in user mismatch." }
         val path = "users/$uid/favourites"
         emitAll(
-            db.collection("users").document(uid).collection("favourites")
+            requireDb().collection("users").document(uid).collection("favourites")
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -192,7 +205,7 @@ class MarketplaceRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -205,7 +218,7 @@ class MarketplaceRepository(
         check(uid == userId) { "Signed-in user mismatch." }
         val path = "users/$uid/enquiries"
         emitAll(
-            db.collection("users").document(uid).collection("enquiries")
+            requireDb().collection("users").document(uid).collection("enquiries")
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -219,7 +232,7 @@ class MarketplaceRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -232,7 +245,7 @@ class MarketplaceRepository(
         check(uid == userId) { "Signed-in user mismatch." }
         val path = "users/$uid"
         emitAll(
-            db.collection("users").document(uid)
+            requireDb().collection("users").document(uid)
                 .snapshots()
                 .map { snapshot ->
                     if (snapshot.exists()) {
@@ -250,7 +263,7 @@ class MarketplaceRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.GET, path)
                     }
                     throw error
@@ -262,7 +275,7 @@ class MarketplaceRepository(
         val uid = requireUserId()
         val path = "listing_likes"
         emitAll(
-            db.collection(path)
+            requireDb().collection(path)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -276,7 +289,7 @@ class MarketplaceRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -288,7 +301,7 @@ class MarketplaceRepository(
         val uid = requireUserId()
         val path = "listing_comments"
         emitAll(
-            db.collection(path)
+            requireDb().collection(path)
                 .whereEqualTo("listingId", listingId)
                 .snapshots()
                 .map { snapshot ->
@@ -303,7 +316,7 @@ class MarketplaceRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -315,7 +328,7 @@ class MarketplaceRepository(
         val uid = requireUserId()
         val path = "listing_comments"
         emitAll(
-            db.collection(path)
+            requireDb().collection(path)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -329,7 +342,7 @@ class MarketplaceRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -342,7 +355,7 @@ class MarketplaceRepository(
         check(uid == userId) { "Signed-in user mismatch." }
         val path = "conversations"
         emitAll(
-            db.collection(path)
+            requireDb().collection(path)
                 .whereArrayContains("participantUids", uid)
                 .snapshots()
                 .map { snapshot ->
@@ -357,7 +370,7 @@ class MarketplaceRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -370,7 +383,7 @@ class MarketplaceRepository(
         check(uid == userId) { "Signed-in user mismatch." }
         val path = "conversations/$conversationId/messages"
         emitAll(
-            db.collection("conversations").document(conversationId)
+            requireDb().collection("conversations").document(conversationId)
                 .collection("messages")
                 .whereArrayContains("participantUids", uid)
                 .snapshots()
@@ -386,7 +399,7 @@ class MarketplaceRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -395,13 +408,13 @@ class MarketplaceRepository(
     }
 
     suspend fun toggleLike(listingId: String, currentlyLiked: Boolean): Result<Unit> {
-        val uid = auth.currentUser?.uid
+        val uid = auth?.currentUser?.uid
             ?: return Result.failure(IllegalStateException("Sign in required."))
         val safeListing = listingId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(80)
         val safeDocId = "${safeListing}_${uid}".take(128)
         val docPath = "listing_likes/$safeDocId"
         return try {
-            val docRef = db.collection("listing_likes").document(safeDocId)
+            val docRef = requireDb().collection("listing_likes").document(safeDocId)
             if (currentlyLiked) {
                 docRef.delete().await()
             } else {
@@ -432,7 +445,7 @@ class MarketplaceRepository(
             val cleanText = text.trim()
             require(cleanText.length in 1..600) { "Comment must be 1 to 600 characters." }
             val cleanAuthor = authorName.trim().ifBlank { "NamBuild User" }.take(80)
-            val docRef = db.collection("listing_comments").document()
+            val docRef = requireDb().collection("listing_comments").document()
             docPath = docRef.path
             val payload = mapOf(
                 "listingId" to listingId.take(128),
@@ -456,7 +469,7 @@ class MarketplaceRepository(
         return try {
             requireUserId()
             require(commentId.isNotBlank()) { "Comment ID required." }
-            db.collection("listing_comments").document(commentId).delete().await()
+            requireDb().collection("listing_comments").document(commentId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -485,7 +498,7 @@ class MarketplaceRepository(
             val cleanSender = senderName.trim().ifBlank { "NamBuild User" }.take(80)
             val cleanRecipient = listing.providerName.trim().ifBlank { "Seller" }.take(80)
 
-            val convRef = db.collection("conversations").document(convId)
+            val convRef = requireDb().collection("conversations").document(convId)
             docPath = convRef.path
             val existing = convRef.get().await()
             if (!existing.exists()) {
@@ -546,7 +559,7 @@ class MarketplaceRepository(
             require(cleanText.length in 1..1000) { "Message must be 1 to 1000 characters." }
             val cleanSender = senderName.trim().ifBlank { "NamBuild User" }.take(80)
 
-            val convRef = db.collection("conversations").document(conversation.id)
+            val convRef = requireDb().collection("conversations").document(conversation.id)
             val msgRef = convRef.collection("messages").document()
             docPath = msgRef.path
             msgRef.set(
@@ -585,12 +598,12 @@ class MarketplaceRepository(
     }
 
     suspend fun toggleFavourite(listing: PropertyListing, currentlySaved: Boolean): Result<Unit> {
-        val uid = auth.currentUser?.uid
+        val uid = auth?.currentUser?.uid
             ?: return Result.failure(IllegalStateException("Sign in required."))
         val safeDocId = listing.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
         val docPath = "users/$uid/favourites/$safeDocId"
         return try {
-            val docRef = db.collection("users").document(uid).collection("favourites").document(safeDocId)
+            val docRef = requireDb().collection("users").document(uid).collection("favourites").document(safeDocId)
             if (currentlySaved) {
                 docRef.delete().await()
             } else {
@@ -627,11 +640,11 @@ class MarketplaceRepository(
         contactChannel: String,
         message: String
     ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/enquiries"
+        var docPath = "users/${auth?.currentUser?.uid ?: "unauthenticated"}/enquiries"
         return try {
             val uid = requireUserId()
             require(message.trim().length in 2..1500) { "Message must be between 2 and 1500 characters." }
-            val docRef = db.collection("users").document(uid).collection("enquiries").document()
+            val docRef = requireDb().collection("users").document(uid).collection("enquiries").document()
             docPath = docRef.path
             val payload = mapOf(
                 "userId" to uid,
@@ -665,7 +678,7 @@ class MarketplaceRepository(
             require(listing.description.trim().length in 5..2000) { "Description must be 5 to 2000 characters." }
             require(listing.suburb.trim().isNotEmpty()) { "Suburb is required." }
             require(listing.durationDays in 1L..365L) { "Duration must be between 1 and 365 days." }
-            val docRef = db.collection("listings").document()
+            val docRef = requireDb().collection("listings").document()
             docPath = docRef.path
             docRef.set(listing.toCreateMap(uid)).await()
             Result.success(Unit)
@@ -684,7 +697,7 @@ class MarketplaceRepository(
             require(listingId.isNotBlank()) { "Listing ID cannot be blank." }
             val safeDays = durationDays.coerceIn(1L, 365L)
             val nextExpiry = Timestamp(Date(System.currentTimeMillis() + safeDays * 86_400_000L))
-            db.collection("listings").document(listingId)
+            requireDb().collection("listings").document(listingId)
                 .update(
                     mapOf(
                         "durationDays" to safeDays,
@@ -708,7 +721,7 @@ class MarketplaceRepository(
             requireUserId()
             require(listingId.isNotBlank()) { "Listing ID cannot be blank." }
             require(newStatus in listOf("published", "draft", "archived", "sold")) { "Invalid status." }
-            db.collection("listings").document(listingId)
+            requireDb().collection("listings").document(listingId)
                 .update(
                     mapOf(
                         "status" to newStatus,
@@ -729,7 +742,7 @@ class MarketplaceRepository(
         return try {
             requireUserId()
             require(listingId.isNotBlank()) { "Listing ID cannot be blank." }
-            db.collection("listings").document(listingId).delete().await()
+            requireDb().collection("listings").document(listingId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -746,7 +759,7 @@ class MarketplaceRepository(
             require(project.title.trim().length in 3..120) { "Project title must be 3 to 120 characters." }
             require(project.description.trim().length in 5..2000) { "Description must be 5 to 2000 characters." }
             require(project.suburb.trim().isNotEmpty()) { "Suburb is required." }
-            val docRef = db.collection("projects").document()
+            val docRef = requireDb().collection("projects").document()
             docPath = docRef.path
             docRef.set(project.toCreateMap(uid)).await()
             Result.success(Unit)
@@ -766,13 +779,13 @@ class MarketplaceRepository(
         city: String,
         isExistingProfile: Boolean
     ): Result<Unit> {
-        val uid = auth.currentUser?.uid
+        val uid = auth?.currentUser?.uid
             ?: return Result.failure(IllegalStateException("Sign in required."))
         val docPath = "users/$uid"
         return try {
             val cleanName = displayName.trim().ifBlank { "NamBuild Member" }.take(80)
             val cleanCompany = companyName?.trim()?.takeIf { it.isNotEmpty() }?.take(100)
-            val docRef = db.collection("users").document(uid)
+            val docRef = requireDb().collection("users").document(uid)
             if (isExistingProfile) {
                 val updates = mutableMapOf<String, Any>(
                     "displayName" to cleanName,

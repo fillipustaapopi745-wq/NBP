@@ -43,6 +43,11 @@ enum class MainDestination(val route: String, val label: String) {
     WORKSPACE("workspace", "Workspace")
 }
 
+enum class ListingViewMode {
+    LIST,
+    TILES
+}
+
 data class MarketplaceFilterState(
     val searchQuery: String = "",
     val selectedRegion: String? = null,
@@ -70,6 +75,9 @@ class MarketplaceViewModel(
 
     private val _filterState = MutableStateFlow(MarketplaceFilterState())
     val filterState: StateFlow<MarketplaceFilterState> = _filterState.asStateFlow()
+
+    private val _listingViewMode = MutableStateFlow(ListingViewMode.LIST)
+    val listingViewMode: StateFlow<ListingViewMode> = _listingViewMode.asStateFlow()
 
     private val _userLocation = MutableStateFlow<UserGpsLocation?>(null)
     val userLocation: StateFlow<UserGpsLocation?> = _userLocation.asStateFlow()
@@ -476,6 +484,10 @@ class MarketplaceViewModel(
 
     fun clearFilters() {
         _filterState.value = MarketplaceFilterState()
+    }
+
+    fun setListingViewMode(mode: ListingViewMode) {
+        _listingViewMode.value = mode
     }
 
     fun toggleFavourite(listing: PropertyListing, isCurrentlySaved: Boolean) {

@@ -2,7 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,15 +10,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -30,9 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,15 +54,19 @@ fun FloatingBottomBar(
     val activeBg = MaterialTheme.colorScheme.primary
     val activeTint = MaterialTheme.colorScheme.onPrimary
     val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
+    val destinations = MainDestination.entries
+    val selectedIndex = destinations.indexOf(currentDestination).coerceAtLeast(0)
+    val itemSpacing = 2.dp
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag("floating_bottom_bar"),
         contentAlignment = Alignment.Center
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(66.dp)
@@ -74,77 +80,88 @@ fun FloatingBottomBar(
                     indication = null,
                     onClick = {}
                 )
-                .padding(horizontal = 6.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 6.dp, vertical = 5.dp)
         ) {
-            MainDestination.entries.forEach { destination ->
-                val isSelected = destination == currentDestination
-                val pillColor by animateColorAsState(
-                    targetValue = if (isSelected) activeBg else Color.Transparent,
-                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                    label = "nav_pill_bg"
-                )
-                val iconTint by animateColorAsState(
-                    targetValue = if (isSelected) activeTint else inactiveTint,
-                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                    label = "nav_icon_tint"
-                )
-                val iconScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.06f else 1.0f,
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val totalSpacing = itemSpacing * (destinations.size - 1)
+                val slotWidth = ((maxWidth - totalSpacing) / destinations.size).coerceAtLeast(0.dp)
+                val indicatorOffsetX by animateDpAsState(
+                    targetValue = (slotWidth + itemSpacing) * selectedIndex,
                     animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        dampingRatio = 0.85f,
                         stiffness = Spring.StiffnessMedium
                     ),
-                    label = "nav_icon_scale"
+                    label = "nav_pill_slide"
                 )
-                val iconRes = when (destination) {
-                    MainDestination.EXPLORE -> R.drawable.ic_home
-                    MainDestination.MAP -> R.drawable.ic_search
-                    MainDestination.BUILDERS -> R.drawable.ic_builders
-                    MainDestination.SAVED -> R.drawable.ic_bookmark
-                    MainDestination.WORKSPACE -> R.drawable.ic_workspace
-                }
-                val shortLabel = when (destination) {
-                    MainDestination.EXPLORE -> "Home"
-                    MainDestination.MAP -> "Search"
-                    MainDestination.BUILDERS -> "Builders"
-                    MainDestination.SAVED -> "Saved"
-                    MainDestination.WORKSPACE -> "Work"
-                }
 
                 Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .offset(x = indicatorOffsetX)
+                        .width(slotWidth)
                         .fillMaxHeight()
-                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(28.dp))
-                        .background(pillColor)
-                        .clickable { onSelectDestination(destination) }
-                        .testTag("nav_${destination.route}"),
-                    contentAlignment = Alignment.Center
+                        .background(activeBg)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier.scale(iconScale)
-                    ) {
-                        SvgIcon(
-                            resId = iconRes,
-                            contentDescription = destination.label,
-                            tint = iconTint,
-                            size = 20.dp
+                    destinations.forEach { destination ->
+                        val isSelected = destination == currentDestination
+                        val iconTint by animateColorAsState(
+                            targetValue = if (isSelected) activeTint else inactiveTint,
+                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                            label = "nav_icon_tint"
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = shortLabel,
-                            fontSize = 10.sp,
-                            lineHeight = 11.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = iconTint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        val iconRes = when (destination) {
+                            MainDestination.EXPLORE -> R.drawable.ic_home
+                            MainDestination.MAP -> R.drawable.ic_search
+                            MainDestination.BUILDERS -> R.drawable.ic_builders
+                            MainDestination.SAVED -> R.drawable.ic_bookmark
+                            MainDestination.WORKSPACE -> R.drawable.ic_workspace
+                        }
+                        val shortLabel = when (destination) {
+                            MainDestination.EXPLORE -> "Home"
+                            MainDestination.MAP -> "Search"
+                            MainDestination.BUILDERS -> "Builders"
+                            MainDestination.SAVED -> "Saved"
+                            MainDestination.WORKSPACE -> "Work"
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(28.dp))
+                                .clickable { onSelectDestination(destination) }
+                                .testTag("nav_${destination.route}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                SvgIcon(
+                                    resId = iconRes,
+                                    contentDescription = destination.label,
+                                    tint = iconTint,
+                                    size = 20.dp
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = shortLabel,
+                                    fontSize = 10.sp,
+                                    lineHeight = 11.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = iconTint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }

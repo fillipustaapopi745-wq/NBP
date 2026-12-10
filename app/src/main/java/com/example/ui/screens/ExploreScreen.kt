@@ -7,11 +7,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,7 +49,9 @@ import com.example.R
 import com.example.data.model.PropertyCategory
 import com.example.data.model.PropertyListing
 import com.example.ui.components.PropertyCard
+import com.example.ui.components.PropertyTileCard
 import com.example.ui.components.SvgIcon
+import com.example.ui.state.ListingViewMode
 import com.example.ui.state.MarketplaceFilterState
 import com.example.ui.state.UiState
 
@@ -61,12 +67,13 @@ fun ExploreScreen(
     expiringOrExpiredCount: Int,
     userInitials: String,
     isDarkTheme: Boolean,
+    listingViewMode: ListingViewMode = ListingViewMode.LIST,
     listState: LazyListState = rememberLazyListState(),
     onToggleTheme: () -> Unit,
     onRequestSignIn: () -> Unit,
     onSelectCategory: (PropertyCategory) -> Unit,
     onOpenLocationFilter: () -> Unit,
-    onOpenMapSearch: () -> Unit,
+    onSelectListingViewMode: (ListingViewMode) -> Unit = {},
     onOpenSaved: () -> Unit,
     onOpenWorkspace: () -> Unit,
     onClearFilters: () -> Unit,
@@ -174,35 +181,7 @@ fun ExploreScreen(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Made for Namibia",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.onSurfaceVariant
-                )
-                Text(
-                    text = "Explore Properties",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.onBackground
-                )
-            }
-
-            CircleActionButton(
-                iconRes = R.drawable.ic_search,
-                contentDescription = "Search major cities and map",
-                onClick = onOpenMapSearch,
-                testTag = "explore_search_button"
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
         Row(
             modifier = Modifier
@@ -361,184 +340,309 @@ fun ExploreScreen(
             }
             is UiState.Success -> {
                 val items = listingsState.data
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("explore_listings_column"),
-                    contentPadding = PaddingValues(
-                        start = 20.dp,
-                        end = 20.dp,
-                        bottom = 112.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (expiringOrExpiredCount > 0) {
-                        item(key = "expiry_alert", contentType = "expiry_alert") {
-                            Surface(
-                                color = colors.error.copy(alpha = 0.10f),
-                                shape = RoundedCornerShape(20.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .animateItem()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .border(1.dp, colors.error.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-                                    .clickable(onClick = onOpenWorkspace)
-                                    .testTag("explore_expiry_banner")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val tileColumns = if (maxWidth >= 600.dp) 3 else 2
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag(
+                                if (listingViewMode == ListingViewMode.TILES) {
+                                    "explore_listings_tiles"
+                                } else {
+                                    "explore_listings_column"
+                                }
+                            ),
+                        contentPadding = PaddingValues(
+                            start = 20.dp,
+                            end = 20.dp,
+                            bottom = 112.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (expiringOrExpiredCount > 0) {
+                            item(key = "expiry_alert", contentType = "expiry_alert") {
+                                Surface(
+                                    color = colors.error.copy(alpha = 0.10f),
+                                    shape = RoundedCornerShape(20.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem()
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .border(1.dp, colors.error.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                                        .clickable(onClick = onOpenWorkspace)
+                                        .testTag("explore_expiry_banner")
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.error.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.error.copy(alpha = 0.16f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            SvgIcon(
+                                                resId = R.drawable.ic_clock,
+                                                contentDescription = null,
+                                                tint = colors.error,
+                                                size = 18.dp
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "$expiringOrExpiredCount listing(s) expiring or expired",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = colors.onSurface
+                                            )
+                                            Text(
+                                                text = "No buyer yet? Tap to extend duration or mark sold.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant
+                                            )
+                                        }
                                         SvgIcon(
-                                            resId = R.drawable.ic_clock,
-                                            contentDescription = null,
+                                            resId = R.drawable.ic_arrow_outward,
+                                            contentDescription = "Manage duration",
                                             tint = colors.error,
                                             size = 18.dp
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "$expiringOrExpiredCount listing(s) expiring or expired",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = colors.onSurface
-                                        )
-                                        Text(
-                                            text = "No buyer yet? Tap to extend duration or mark sold.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.onSurfaceVariant
-                                        )
-                                    }
-                                    SvgIcon(
-                                        resId = R.drawable.ic_arrow_outward,
-                                        contentDescription = "Manage duration",
-                                        tint = colors.error,
-                                        size = 18.dp
-                                    )
                                 }
                             }
                         }
-                    }
 
-                    item(key = "section_header", contentType = "section_header") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .animateItem(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Recommended for You",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.onBackground
-                            )
+                        item(key = "section_header", contentType = "section_header") {
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "${items.size} listed",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.onSurfaceVariant
-                                )
-                                if (filterState.selectedRegion != null ||
-                                    filterState.selectedCity != null ||
-                                    filterState.selectedCategory != PropertyCategory.ALL ||
-                                    filterState.selectedListingType != null
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .background(colors.primaryContainer)
-                                            .clickable(onClick = onClearFilters)
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                                            .testTag("explore_reset_filters_button")
-                                    ) {
-                                        Text(
-                                            text = "Reset",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colors.onPrimaryContainer
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (items.isEmpty()) {
-                        item(key = "empty_state", contentType = "empty_state") {
-                            Surface(
-                                color = colors.surfaceContainer,
-                                shape = RoundedCornerShape(24.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .animateItem()
-                                    .border(1.dp, colors.outline, RoundedCornerShape(24.dp))
+                                    .animateItem(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(24.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    SvgIcon(
-                                        resId = R.drawable.ic_search,
-                                        contentDescription = null,
-                                        tint = colors.onPrimaryContainer,
-                                        size = 32.dp
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                     Text(
-                                        text = "No matching properties",
+                                        text = "Recommended for You",
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = colors.onSurface
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.onBackground
                                     )
-                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Try another category or reset your Namibia city filter.",
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        text = "${items.size} listed",
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = colors.onSurfaceVariant
                                     )
                                 }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (filterState.selectedRegion != null ||
+                                        filterState.selectedCity != null ||
+                                        filterState.selectedCategory != PropertyCategory.ALL ||
+                                        filterState.selectedListingType != null
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(colors.primaryContainer)
+                                                .clickable(onClick = onClearFilters)
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                .testTag("explore_reset_filters_button")
+                                        ) {
+                                            Text(
+                                                text = "Reset",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = colors.onPrimaryContainer
+                                            )
+                                        }
+                                    }
+                                    ListingViewModeToggle(
+                                        selectedMode = listingViewMode,
+                                        onSelectMode = onSelectListingViewMode
+                                    )
+                                }
                             }
                         }
-                    } else {
-                        items(
-                            items = items,
-                            key = { it.id },
-                            contentType = { "property_card" }
-                        ) { listing ->
-                            val isSaved = listing.id in savedListingIds
-                            val isLiked = listing.id in likedListingIds
-                            PropertyCard(
-                                listing = listing,
-                                isSaved = isSaved,
-                                onToggleSave = { onToggleSave(listing, isSaved) },
-                                onClick = { onSelectListing(listing) },
-                                isLiked = isLiked,
-                                likeCount = likeCounts[listing.id] ?: 0,
-                                commentCount = commentCounts[listing.id] ?: 0,
-                                onToggleLike = { onToggleLike(listing, isLiked) },
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = spring(),
-                                    fadeOutSpec = spring(),
-                                    placementSpec = spring()
+
+                        if (items.isEmpty()) {
+                            item(key = "empty_state", contentType = "empty_state") {
+                                Surface(
+                                    color = colors.surfaceContainer,
+                                    shape = RoundedCornerShape(24.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem()
+                                        .border(1.dp, colors.outline, RoundedCornerShape(24.dp))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        SvgIcon(
+                                            resId = R.drawable.ic_search,
+                                            contentDescription = null,
+                                            tint = colors.onPrimaryContainer,
+                                            size = 32.dp
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            text = "No matching properties",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = colors.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "Try another category or reset your Namibia city filter.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (listingViewMode == ListingViewMode.TILES) {
+                            val tileRows = items.chunked(tileColumns)
+                            items(
+                                items = tileRows,
+                                key = { row -> "tile_row_${row.joinToString("_") { it.id }}" },
+                                contentType = { "property_tile_row" }
+                            ) { rowItems ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Max)
+                                        .animateItem(
+                                            fadeInSpec = spring(),
+                                            fadeOutSpec = spring(),
+                                            placementSpec = spring()
+                                        ),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    rowItems.forEach { listing ->
+                                        val isSaved = listing.id in savedListingIds
+                                        val isLiked = listing.id in likedListingIds
+                                        PropertyTileCard(
+                                            listing = listing,
+                                            isSaved = isSaved,
+                                            onToggleSave = { onToggleSave(listing, isSaved) },
+                                            onClick = { onSelectListing(listing) },
+                                            isLiked = isLiked,
+                                            likeCount = likeCounts[listing.id] ?: 0,
+                                            onToggleLike = { onToggleLike(listing, isLiked) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                    repeat(tileColumns - rowItems.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        } else {
+                            items(
+                                items = items,
+                                key = { it.id },
+                                contentType = { "property_card" }
+                            ) { listing ->
+                                val isSaved = listing.id in savedListingIds
+                                val isLiked = listing.id in likedListingIds
+                                PropertyCard(
+                                    listing = listing,
+                                    isSaved = isSaved,
+                                    onToggleSave = { onToggleSave(listing, isSaved) },
+                                    onClick = { onSelectListing(listing) },
+                                    isLiked = isLiked,
+                                    likeCount = likeCounts[listing.id] ?: 0,
+                                    commentCount = commentCounts[listing.id] ?: 0,
+                                    onToggleLike = { onToggleLike(listing, isLiked) },
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = spring(),
+                                        fadeOutSpec = spring(),
+                                        placementSpec = spring()
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ListingViewModeToggle(
+    selectedMode: ListingViewMode,
+    onSelectMode: (ListingViewMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(colors.surfaceContainer)
+            .border(1.dp, colors.outline, RoundedCornerShape(50))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ViewModeToggleChip(
+            iconRes = R.drawable.ic_view_list,
+            contentDescription = stringResource(R.string.list_view_cd),
+            selected = selectedMode == ListingViewMode.LIST,
+            onClick = { onSelectMode(ListingViewMode.LIST) },
+            testTag = "view_mode_list_button"
+        )
+        ViewModeToggleChip(
+            iconRes = R.drawable.ic_view_tiles,
+            contentDescription = stringResource(R.string.tiles_view_cd),
+            selected = selectedMode == ListingViewMode.TILES,
+            onClick = { onSelectMode(ListingViewMode.TILES) },
+            testTag = "view_mode_tiles_button"
+        )
+    }
+}
+
+@Composable
+private fun ViewModeToggleChip(
+    iconRes: Int,
+    contentDescription: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val colors = MaterialTheme.colorScheme
+    val bg by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.surfaceContainer,
+        animationSpec = spring(),
+        label = "view_mode_bg"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+        animationSpec = spring(),
+        label = "view_mode_tint"
+    )
+    Box(
+        modifier = Modifier
+            .size(width = 40.dp, height = 34.dp)
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        SvgIcon(
+            resId = iconRes,
+            contentDescription = contentDescription,
+            tint = iconTint,
+            size = 16.dp
+        )
     }
 }
 

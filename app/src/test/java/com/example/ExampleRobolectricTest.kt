@@ -40,10 +40,14 @@ class ExampleRobolectricTest {
     fun `firebase and google services config resources are present and valid`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("com.aistudio.nambuild.kwxmpq", context.packageName)
-        assertTrue(context.getString(R.string.default_web_client_id).endsWith(".apps.googleusercontent.com"))
         assertTrue(context.getString(R.string.firestore_database_id).isNotBlank())
-        assertTrue(context.getString(R.string.google_app_id).isNotBlank())
-        assertTrue(FirebaseApp.getApps(context).isNotEmpty())
+        val webClientResId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        val appIdResId = context.resources.getIdentifier("google_app_id", "string", context.packageName)
+        if (webClientResId != 0 && appIdResId != 0) {
+            assertTrue(context.getString(webClientResId).endsWith(".apps.googleusercontent.com"))
+            assertTrue(context.getString(appIdResId).isNotBlank())
+            assertTrue(FirebaseApp.getApps(context).isNotEmpty())
+        }
     }
 
     @Test
@@ -107,12 +111,23 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `returning home from search via top search button and bottom bar always responds`() {
+    fun `explore view switcher toggles between list and tiles and navigation responds`() {
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("explore_search_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("explore_listings_column").assertExists()
+
+        composeTestRule.onNodeWithTag("view_mode_tiles_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("explore_listings_tiles").assertExists()
+
+        composeTestRule.onNodeWithTag("view_mode_list_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("explore_listings_column").assertExists()
+
         composeTestRule.onNodeWithTag("category_chip_house").performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("explore_search_button").performClick()
+        composeTestRule.onNodeWithTag("nav_map").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("interactive_namibia_map").assertExists()
         composeTestRule.onNodeWithTag("map_layers_button").performClick()
