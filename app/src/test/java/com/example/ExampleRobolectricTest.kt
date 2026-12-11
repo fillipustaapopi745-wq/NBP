@@ -10,8 +10,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.Formatters
 import com.example.data.model.NamibiaGeography
 import com.example.data.model.PropertyListing
-import com.google.firebase.FirebaseApp
-import com.google.firebase.Timestamp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,7 +18,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.util.Date
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -37,17 +34,12 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `firebase and google services config resources are present and valid`() {
+    fun `application package and supabase timestamp utilities are valid`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("com.aistudio.nambuild.kwxmpq", context.packageName)
-        assertTrue(context.getString(R.string.firestore_database_id).isNotBlank())
-        val webClientResId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
-        val appIdResId = context.resources.getIdentifier("google_app_id", "string", context.packageName)
-        if (webClientResId != 0 && appIdResId != 0) {
-            assertTrue(context.getString(webClientResId).endsWith(".apps.googleusercontent.com"))
-            assertTrue(context.getString(appIdResId).isNotBlank())
-            assertTrue(FirebaseApp.getApps(context).isNotEmpty())
-        }
+        val now = 1_700_000_000_000L
+        val iso = Formatters.toIsoTimestamp(now)
+        assertEquals(now, Formatters.parseIsoTimestampMillis(iso))
     }
 
     @Test
@@ -64,12 +56,12 @@ class ExampleRobolectricTest {
         val expiringSoon = PropertyListing(
             id = "test_expiring",
             priceAmount = 1_450_000L,
-            expiresAt = Timestamp(Date(now + 2 * 86_400_000L)),
+            expiresAt = Formatters.toIsoTimestamp(now + 2 * 86_400_000L),
             status = "published"
         )
         val expired = PropertyListing(
             id = "test_expired",
-            expiresAt = Timestamp(Date(now - 60_000L)),
+            expiresAt = Formatters.toIsoTimestamp(now - 60_000L),
             status = "published"
         )
         assertFalse(expiringSoon.isListingExpired(now))

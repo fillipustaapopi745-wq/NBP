@@ -18,7 +18,6 @@ import com.example.data.model.PropertyListing
 import com.example.data.model.UserProfile
 import com.example.data.repository.MarketplaceRepository
 import com.example.data.seed.NamibiaCatalogSeed
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -92,13 +91,9 @@ class MarketplaceViewModel(
     val listingsState: StateFlow<UiState<List<PropertyListing>>> = repository.observePublishedListings()
         .map<List<PropertyListing>, UiState<List<PropertyListing>>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing listings", rootError)
-            emit(UiState.Error(rootError.message ?: "Unable to load properties"))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing listings", error)
+            emit(UiState.Error(error.message ?: "Unable to load properties"))
         }
         .stateIn(
             scope = viewModelScope,
@@ -129,13 +124,9 @@ class MarketplaceViewModel(
     val projectsState: StateFlow<UiState<List<ConstructionProject>>> = repository.observePublishedProjects()
         .map<List<ConstructionProject>, UiState<List<ConstructionProject>>> { UiState.Success(it) }
         .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing projects", rootError)
-            emit(UiState.Error(rootError.message ?: "Unable to load projects"))
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing projects", error)
+            emit(UiState.Error(error.message ?: "Unable to load projects"))
         }
         .stateIn(
             scope = viewModelScope,
@@ -150,13 +141,9 @@ class MarketplaceViewModel(
             repository.observeMyListings(signedInUid)
                 .map<List<PropertyListing>, UiState<List<PropertyListing>>> { UiState.Success(it) }
                 .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val rootError = firestoreError ?: error
-                    Log.w(TAG, "Error observing user listings", rootError)
-                    emit(UiState.Error(rootError.message ?: "Unable to load workspace listings"))
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "Error observing user listings", error)
+                    emit(UiState.Error(error.message ?: "Unable to load workspace listings"))
                 }
         }
     ).stateIn(
@@ -185,13 +172,9 @@ class MarketplaceViewModel(
             repository.observeMyProjects(signedInUid)
                 .map<List<ConstructionProject>, UiState<List<ConstructionProject>>> { UiState.Success(it) }
                 .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val rootError = firestoreError ?: error
-                    Log.w(TAG, "Error observing user projects", rootError)
-                    emit(UiState.Error(rootError.message ?: "Unable to load workspace projects"))
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "Error observing user projects", error)
+                    emit(UiState.Error(error.message ?: "Unable to load workspace projects"))
                 }
         }
     ).stateIn(
@@ -204,11 +187,8 @@ class MarketplaceViewModel(
         if (!isSignedIn) flowOf(emptyList())
         else repository.observeFavourites(signedInUid)
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                Log.w(TAG, "Error observing favourites", firestoreError ?: error)
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing favourites", error)
                 emit(emptyList())
             }
     ).stateIn(
@@ -221,11 +201,8 @@ class MarketplaceViewModel(
         if (!isSignedIn) flowOf(emptyList())
         else repository.observeEnquiries(signedInUid)
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                Log.w(TAG, "Error observing enquiries", firestoreError ?: error)
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing enquiries", error)
                 emit(emptyList())
             }
     ).stateIn(
@@ -238,11 +215,8 @@ class MarketplaceViewModel(
         if (!isSignedIn) flowOf(null)
         else repository.observeUserProfile(signedInUid)
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                Log.w(TAG, "Error observing user profile", firestoreError ?: error)
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing user profile", error)
                 emit(null)
             }
     ).stateIn(
@@ -255,11 +229,8 @@ class MarketplaceViewModel(
         if (!isSignedIn) flowOf(emptyList())
         else repository.observeAllLikes()
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                Log.w(TAG, "Error observing likes", firestoreError ?: error)
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing likes", error)
                 emit(emptyList())
             }
     ).stateIn(
@@ -293,11 +264,8 @@ class MarketplaceViewModel(
         if (!isSignedIn) flowOf(emptyMap())
         else repository.observeAllCommentCounts()
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                Log.w(TAG, "Error observing comment counts", firestoreError ?: error)
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing comment counts", error)
                 emit(emptyMap())
             }
     ).stateIn(
@@ -313,11 +281,8 @@ class MarketplaceViewModel(
             } else {
                 repository.observeCommentsForListing(listingId)
                     .catch { error ->
-                        val firestoreError = generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
-                        if (firestoreError == null && error is CancellationException) throw error
-                        Log.w(TAG, "Error observing listing comments", firestoreError ?: error)
+                        if (error is CancellationException) throw error
+                        Log.w(TAG, "Error observing listing comments", error)
                         emit(emptyList())
                     }
             }
@@ -332,11 +297,8 @@ class MarketplaceViewModel(
         if (!isSignedIn) flowOf(emptyList())
         else repository.observeConversations(signedInUid)
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                Log.w(TAG, "Error observing conversations", firestoreError ?: error)
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing conversations", error)
                 emit(emptyList())
             }
     ).stateIn(
@@ -352,11 +314,8 @@ class MarketplaceViewModel(
             } else {
                 repository.observeMessages(convId, signedInUid)
                     .catch { error ->
-                        val firestoreError = generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
-                        if (firestoreError == null && error is CancellationException) throw error
-                        Log.w(TAG, "Error observing messages", firestoreError ?: error)
+                        if (error is CancellationException) throw error
+                        Log.w(TAG, "Error observing messages", error)
                         emit(emptyList())
                     }
             }

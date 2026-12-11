@@ -1,480 +1,391 @@
 package com.example.data.repository
 
-import android.content.Context
-import com.example.R
+import android.util.Log
 import com.example.data.model.ConstructionProject
 import com.example.data.model.Conversation
 import com.example.data.model.DirectMessage
 import com.example.data.model.EnquiryLead
 import com.example.data.model.FavouriteListing
+import com.example.data.model.Formatters
 import com.example.data.model.ListingComment
 import com.example.data.model.ListingLike
 import com.example.data.model.PropertyListing
 import com.example.data.model.UserProfile
-import com.example.data.remote.OperationType
-import com.example.data.remote.handleFirestoreError
+import com.example.data.remote.SupabaseClientProvider
 import com.example.data.seed.NamibiaCatalogSeed
-import com.google.firebase.Firebase
-import com.google.firebase.Timestamp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.snapshots
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.postgresChangeFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import java.security.MessageDigest
-import java.util.Date
+import java.util.UUID
 
 class MarketplaceRepository(
-    private val db: FirebaseFirestore?,
-    private val auth: FirebaseAuth? = runCatching {
-        if (db != null) Firebase.auth else null
-    }.getOrNull()
+    private val client: SupabaseClient? = SupabaseClientProvider.clientOrNull()
 ) {
-    constructor(context: Context) : this(
-        db = if (com.example.data.remote.ensureFirebaseInitialized(context)) {
-            FirebaseFirestore.getInstance(
-                context.applicationContext.getString(R.string.firestore_database_id)
-            )
+    private val mutationSignals = MutableSharedFlow<String>(extraBufferCapacity = 64)
+
+    private fun requireClient(): SupabaseClient =
+        client ?: throw IllegalStateException(
+            "Supabase is not configured. Add SUPABASE_URL and SUPABASE_ANON_KEY in AI Studio Secrets."
+        )
+
+    private fun currentUidOrNull(): String? =
+        runCatching { client?.auth?.currentUserOrNull()?.id }.getOrNull()
+
+    private fun requireUserId(): String =
+        currentUidOrNull() ?: throw IllegalStateException("Please sign in to perform this action.")
+
+    private fun <T> observeTableWithRealtime(
+        tableName: String,
+        fetcher: suspend (SupabaseClient) -> T
+    ): Flow<T> = callbackFlow {
+        val sb = requireClient()
+        suspend fun emitLatest() {
+            try {
+                trySend(fetcher(sb))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w(TAG, "Error fetching $tableName", e)
+                close(e)
+            }
+        }
+
+        emitLatest()
+
+        val signalJob = mutationSignals
+            .onEach { changedTable ->
+                if (changedTable == tableName) {
+                    emitLatest()
+                }
+            }
+            .launchIn(this)
+
+        val channel = runCatching {
+            sb.channel("rt_${tableName}_${UUID.randomUUID().toString().take(8)}")
+        }.getOrNull()
+
+        val realtimeJob = if (channel != null) {
+            val changeFlow = runCatching {
+                channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+                    table = tableName
+                }
+            }.getOrNull()
+
+            val collectorJob = changeFlow?.onEach {
+                emitLatest()
+            }?.launchIn(this)
+
+            launch {
+                runCatching { channel.subscribe() }
+                    .onFailure { Log.w(TAG, "Realtime subscribe skipped for $tableName: ${it.message}") }
+            }
+            collectorJob
         } else {
             null
         }
-    )
 
-    private fun requireDb(): FirebaseFirestore {
-        return db
-            ?: throw IllegalStateException("Firebase is not configured. Add app/google-services.json to enable cloud features.")
-    }
-
-    private fun requireUserId(): String {
-        return auth?.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+        awaitClose {
+            signalJob.cancel()
+            realtimeJob?.cancel()
+            if (channel != null) {
+                CoroutineScope(SupervisorJob()).launch {
+                    withContext(NonCancellable) {
+                        runCatching { channel.unsubscribe() }
+                    }
+                }
+            }
+        }
     }
 
     fun observePublishedListings(): Flow<List<PropertyListing>> = flow {
-        val uid = auth?.currentUser?.uid
-        val firestore = db
-        if (firestore == null || uid.isNullOrBlank()) {
+        val sb = client
+        if (sb == null) {
             emit(NamibiaCatalogSeed.baselineListings)
             return@flow
         }
-        val path = "listings"
         emitAll(
-            firestore.collection(path)
-                .whereEqualTo("status", "published")
-                .snapshots()
-                .map { snapshot ->
-                    val now = System.currentTimeMillis()
-                    val remote = snapshot.toObjects(
-                        PropertyListing::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).filter { !it.isListingExpired(now) }
-                    (remote + NamibiaCatalogSeed.baselineListings)
-                        .distinctBy { it.id }
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            observeTableWithRealtime("property_listings") { db ->
+                val now = System.currentTimeMillis()
+                val remote = db.from("property_listings")
+                    .select {
+                        filter { eq("status", "published") }
+                        order("created_at", Order.DESCENDING)
                     }
-                    throw error
-                }
+                    .decodeList<PropertyListing>()
+                    .filter { !it.isListingExpired(now) }
+                (remote + NamibiaCatalogSeed.baselineListings)
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.createdAtEpochMillis() }
+            }
         )
     }
 
     fun observeMyListings(userId: String): Flow<List<PropertyListing>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch." }
-        val path = "listings"
         emitAll(
-            requireDb().collection(path)
-                .whereEqualTo("userId", uid)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        PropertyListing::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            observeTableWithRealtime("property_listings") { db ->
+                db.from("property_listings")
+                    .select {
+                        filter { eq("user_id", uid) }
+                        order("created_at", Order.DESCENDING)
                     }
-                    throw error
-                }
+                    .decodeList<PropertyListing>()
+                    .sortedByDescending { it.createdAtEpochMillis() }
+            }
         )
     }
 
     fun observePublishedProjects(): Flow<List<ConstructionProject>> = flow {
-        val uid = auth?.currentUser?.uid
-        val firestore = db
-        if (firestore == null || uid.isNullOrBlank()) {
+        val sb = client
+        if (sb == null) {
             emit(NamibiaCatalogSeed.baselineProjects)
             return@flow
         }
-        val path = "projects"
         emitAll(
-            firestore.collection(path)
-                .whereEqualTo("status", "published")
-                .snapshots()
-                .map { snapshot ->
-                    val remote = snapshot.toObjects(
-                        ConstructionProject::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                    (remote + NamibiaCatalogSeed.baselineProjects)
-                        .distinctBy { it.id }
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            observeTableWithRealtime("construction_projects") { db ->
+                val remote = db.from("construction_projects")
+                    .select {
+                        filter { eq("status", "published") }
+                        order("created_at", Order.DESCENDING)
                     }
-                    throw error
-                }
+                    .decodeList<ConstructionProject>()
+                (remote + NamibiaCatalogSeed.baselineProjects)
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.createdAtEpochMillis() }
+            }
         )
     }
 
     fun observeMyProjects(userId: String): Flow<List<ConstructionProject>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch." }
-        val path = "projects"
         emitAll(
-            requireDb().collection(path)
-                .whereEqualTo("userId", uid)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        ConstructionProject::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            observeTableWithRealtime("construction_projects") { db ->
+                db.from("construction_projects")
+                    .select {
+                        filter { eq("user_id", uid) }
+                        order("created_at", Order.DESCENDING)
                     }
-                    throw error
-                }
+                    .decodeList<ConstructionProject>()
+                    .sortedByDescending { it.createdAtEpochMillis() }
+            }
         )
     }
 
     fun observeFavourites(userId: String): Flow<List<FavouriteListing>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch." }
-        val path = "users/$uid/favourites"
         emitAll(
-            requireDb().collection("users").document(uid).collection("favourites")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        FavouriteListing::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            observeTableWithRealtime("favourite_listings") { db ->
+                db.from("favourite_listings")
+                    .select {
+                        filter { eq("user_id", uid) }
+                        order("created_at", Order.DESCENDING)
                     }
-                    throw error
-                }
+                    .decodeList<FavouriteListing>()
+            }
         )
     }
 
     fun observeEnquiries(userId: String): Flow<List<EnquiryLead>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch." }
-        val path = "users/$uid/enquiries"
         emitAll(
-            requireDb().collection("users").document(uid).collection("enquiries")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        EnquiryLead::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            observeTableWithRealtime("enquiries") { db ->
+                db.from("enquiries")
+                    .select {
+                        filter { eq("user_id", uid) }
+                        order("created_at", Order.DESCENDING)
                     }
-                    throw error
-                }
+                    .decodeList<EnquiryLead>()
+                    .sortedByDescending { it.createdAtEpochMillis() }
+            }
         )
     }
 
     fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch." }
-        val path = "users/$uid"
         emitAll(
-            requireDb().collection("users").document(uid)
-                .snapshots()
-                .map { snapshot ->
-                    if (snapshot.exists()) {
-                        snapshot.toObject(
-                            UserProfile::class.java,
-                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                        )
-                    } else {
-                        null
+            observeTableWithRealtime("user_profiles") { db ->
+                db.from("user_profiles")
+                    .select {
+                        filter { eq("user_id", uid) }
                     }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
-                    }
-                    throw error
-                }
+                    .decodeSingleOrNull<UserProfile>()
+            }
         )
     }
 
     fun observeAllLikes(): Flow<List<ListingLike>> = flow {
-        val uid = requireUserId()
-        val path = "listing_likes"
+        requireUserId()
         emitAll(
-            requireDb().collection(path)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        ListingLike::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
+            observeTableWithRealtime("listing_likes") { db ->
+                db.from("listing_likes")
+                    .select()
+                    .decodeList<ListingLike>()
+            }
         )
     }
 
     fun observeCommentsForListing(listingId: String): Flow<List<ListingComment>> = flow {
-        val uid = requireUserId()
-        val path = "listing_comments"
+        requireUserId()
         emitAll(
-            requireDb().collection(path)
-                .whereEqualTo("listingId", listingId)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        ListingComment::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt?.seconds ?: Long.MAX_VALUE }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            observeTableWithRealtime("listing_comments") { db ->
+                db.from("listing_comments")
+                    .select {
+                        filter { eq("listing_id", listingId) }
+                        order("created_at", Order.DESCENDING)
                     }
-                    throw error
-                }
+                    .decodeList<ListingComment>()
+                    .sortedByDescending { it.createdAtEpochMillis() }
+            }
         )
     }
 
     fun observeAllCommentCounts(): Flow<Map<String, Int>> = flow {
-        val uid = requireUserId()
-        val path = "listing_comments"
+        requireUserId()
         emitAll(
-            requireDb().collection(path)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        ListingComment::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).groupingBy { it.listingId }.eachCount()
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
+            observeTableWithRealtime("listing_comments") { db ->
+                db.from("listing_comments")
+                    .select()
+                    .decodeList<ListingComment>()
+            }.map { comments ->
+                comments.groupingBy { it.listingId }.eachCount()
+            }
         )
     }
 
     fun observeConversations(userId: String): Flow<List<Conversation>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch." }
-        val path = "conversations"
         emitAll(
-            requireDb().collection(path)
-                .whereArrayContains("participantUids", uid)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        Conversation::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.updatedAt?.seconds ?: 0L }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            observeTableWithRealtime("conversations") { db ->
+                db.from("conversations")
+                    .select {
+                        filter { contains("participant_uids", listOf(uid)) }
+                        order("updated_at", Order.DESCENDING)
                     }
-                    throw error
-                }
+                    .decodeList<Conversation>()
+                    .sortedByDescending { it.updatedAtEpochMillis() }
+            }
         )
     }
 
     fun observeMessages(conversationId: String, userId: String): Flow<List<DirectMessage>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch." }
-        val path = "conversations/$conversationId/messages"
         emitAll(
-            requireDb().collection("conversations").document(conversationId)
-                .collection("messages")
-                .whereArrayContains("participantUids", uid)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        DirectMessage::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedBy { it.createdAt?.seconds ?: Long.MAX_VALUE }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth?.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            observeTableWithRealtime("direct_messages") { db ->
+                db.from("direct_messages")
+                    .select {
+                        filter {
+                            eq("conversation_id", conversationId)
+                            contains("participant_uids", listOf(uid))
+                        }
+                        order("created_at", Order.ASCENDING)
                     }
-                    throw error
-                }
+                    .decodeList<DirectMessage>()
+                    .sortedBy { it.createdAtEpochMillis() }
+            }
         )
     }
 
     suspend fun toggleLike(listingId: String, currentlyLiked: Boolean): Result<Unit> {
-        val uid = auth?.currentUser?.uid
+        val uid = currentUidOrNull()
             ?: return Result.failure(IllegalStateException("Sign in required."))
-        val safeListing = listingId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(80)
-        val safeDocId = "${safeListing}_${uid}".take(128)
-        val docPath = "listing_likes/$safeDocId"
         return try {
-            val docRef = requireDb().collection("listing_likes").document(safeDocId)
+            val db = requireClient()
             if (currentlyLiked) {
-                docRef.delete().await()
+                db.from("listing_likes").delete {
+                    filter {
+                        eq("listing_id", listingId.take(128))
+                        eq("user_id", uid)
+                    }
+                }
             } else {
-                val payload = mapOf(
-                    "listingId" to listingId.take(128),
-                    "userId" to uid,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-                docRef.set(payload).await()
+                db.from("listing_likes").upsert(
+                    ListingLikeInsert(
+                        listingId = listingId.take(128),
+                        userId = uid
+                    )
+                ) {
+                    onConflict = "listing_id,user_id"
+                }
             }
+            mutationSignals.tryEmit("listing_likes")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(
-                e,
-                if (currentlyLiked) OperationType.DELETE else OperationType.CREATE,
-                docPath
-            )
+            Log.e(TAG, "toggleLike failed", e)
             Result.failure(e)
         }
     }
 
     suspend fun addComment(listingId: String, authorName: String, text: String): Result<Unit> {
-        var docPath = "listing_comments"
         return try {
             val uid = requireUserId()
             val cleanText = text.trim()
             require(cleanText.length in 1..600) { "Comment must be 1 to 600 characters." }
             val cleanAuthor = authorName.trim().ifBlank { "NamBuild User" }.take(80)
-            val docRef = requireDb().collection("listing_comments").document()
-            docPath = docRef.path
-            val payload = mapOf(
-                "listingId" to listingId.take(128),
-                "userId" to uid,
-                "authorName" to cleanAuthor,
-                "text" to cleanText,
-                "createdAt" to FieldValue.serverTimestamp()
+            requireClient().from("listing_comments").insert(
+                ListingCommentInsert(
+                    listingId = listingId.take(128),
+                    userId = uid,
+                    authorName = cleanAuthor,
+                    text = cleanText
+                )
             )
-            docRef.set(payload).await()
+            mutationSignals.tryEmit("listing_comments")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Log.e(TAG, "addComment failed", e)
             Result.failure(e)
         }
     }
 
     suspend fun deleteComment(commentId: String): Result<Unit> {
-        val docPath = "listing_comments/$commentId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
             require(commentId.isNotBlank()) { "Comment ID required." }
-            requireDb().collection("listing_comments").document(commentId).delete().await()
+            requireClient().from("listing_comments").delete {
+                filter {
+                    eq("id", commentId)
+                    eq("user_id", uid)
+                }
+            }
+            mutationSignals.tryEmit("listing_comments")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Log.e(TAG, "deleteComment failed", e)
             Result.failure(e)
         }
     }
@@ -484,9 +395,9 @@ class MarketplaceRepository(
         senderName: String,
         text: String
     ): Result<String> {
-        var docPath = "conversations"
         return try {
             val uid = requireUserId()
+            val db = requireClient()
             val cleanText = text.trim()
             require(cleanText.length in 1..1000) { "Message must be 1 to 1000 characters." }
             val recipientUid = listing.userId.takeIf { it.isNotBlank() && it != "catalog_seed" }
@@ -498,50 +409,48 @@ class MarketplaceRepository(
             val cleanSender = senderName.trim().ifBlank { "NamBuild User" }.take(80)
             val cleanRecipient = listing.providerName.trim().ifBlank { "Seller" }.take(80)
 
-            val convRef = requireDb().collection("conversations").document(convId)
-            docPath = convRef.path
-            val existing = convRef.get().await()
-            if (!existing.exists()) {
-                convRef.set(
-                    mapOf(
-                        "listingId" to listing.id.take(128),
-                        "listingTitle" to listing.title.take(120),
-                        "listingCity" to listing.city.take(50),
-                        "participantUids" to participants,
-                        "participantNames" to mapOf(uid to cleanSender, recipientUid to cleanRecipient),
-                        "lastMessage" to cleanText,
-                        "lastSenderId" to uid,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+            val existing = db.from("conversations")
+                .select { filter { eq("id", convId) } }
+                .decodeSingleOrNull<Conversation>()
+
+            if (existing == null) {
+                db.from("conversations").insert(
+                    ConversationInsert(
+                        id = convId,
+                        listingId = listing.id.take(128),
+                        listingTitle = listing.title.take(120),
+                        listingCity = listing.city.take(50),
+                        participantUids = participants,
+                        participantNames = mapOf(uid to cleanSender, recipientUid to cleanRecipient),
+                        lastMessage = cleanText,
+                        lastSenderId = uid
                     )
-                ).await()
+                )
             } else {
-                convRef.update(
-                    mapOf(
-                        "lastMessage" to cleanText,
-                        "lastSenderId" to uid,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                db.from("conversations").update({
+                    set("last_message", cleanText)
+                    set("last_sender_id", uid)
+                }) {
+                    filter { eq("id", convId) }
+                }
             }
 
-            val msgRef = convRef.collection("messages").document()
-            docPath = msgRef.path
-            msgRef.set(
-                mapOf(
-                    "conversationId" to convId,
-                    "senderId" to uid,
-                    "senderName" to cleanSender,
-                    "participantUids" to participants,
-                    "text" to cleanText,
-                    "createdAt" to FieldValue.serverTimestamp()
+            db.from("direct_messages").insert(
+                DirectMessageInsert(
+                    conversationId = convId,
+                    senderId = uid,
+                    senderName = cleanSender,
+                    participantUids = participants,
+                    text = cleanText
                 )
-            ).await()
+            )
+            mutationSignals.tryEmit("conversations")
+            mutationSignals.tryEmit("direct_messages")
             Result.success(convId)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Log.e(TAG, "sendMessageForListing failed", e)
             Result.failure(e)
         }
     }
@@ -551,41 +460,37 @@ class MarketplaceRepository(
         senderName: String,
         text: String
     ): Result<Unit> {
-        var docPath = "conversations/${conversation.id}"
         return try {
             val uid = requireUserId()
+            val db = requireClient()
             require(uid in conversation.participantUids) { "Not a participant in this conversation." }
             val cleanText = text.trim()
             require(cleanText.length in 1..1000) { "Message must be 1 to 1000 characters." }
             val cleanSender = senderName.trim().ifBlank { "NamBuild User" }.take(80)
 
-            val convRef = requireDb().collection("conversations").document(conversation.id)
-            val msgRef = convRef.collection("messages").document()
-            docPath = msgRef.path
-            msgRef.set(
-                mapOf(
-                    "conversationId" to conversation.id,
-                    "senderId" to uid,
-                    "senderName" to cleanSender,
-                    "participantUids" to conversation.participantUids,
-                    "text" to cleanText,
-                    "createdAt" to FieldValue.serverTimestamp()
+            db.from("direct_messages").insert(
+                DirectMessageInsert(
+                    conversationId = conversation.id,
+                    senderId = uid,
+                    senderName = cleanSender,
+                    participantUids = conversation.participantUids,
+                    text = cleanText
                 )
-            ).await()
+            )
 
-            docPath = convRef.path
-            convRef.update(
-                mapOf(
-                    "lastMessage" to cleanText,
-                    "lastSenderId" to uid,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            db.from("conversations").update({
+                set("last_message", cleanText)
+                set("last_sender_id", uid)
+            }) {
+                filter { eq("id", conversation.id) }
+            }
+            mutationSignals.tryEmit("direct_messages")
+            mutationSignals.tryEmit("conversations")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Log.e(TAG, "replyInConversation failed", e)
             Result.failure(e)
         }
     }
@@ -598,34 +503,37 @@ class MarketplaceRepository(
     }
 
     suspend fun toggleFavourite(listing: PropertyListing, currentlySaved: Boolean): Result<Unit> {
-        val uid = auth?.currentUser?.uid
+        val uid = currentUidOrNull()
             ?: return Result.failure(IllegalStateException("Sign in required."))
-        val safeDocId = listing.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
-        val docPath = "users/$uid/favourites/$safeDocId"
         return try {
-            val docRef = requireDb().collection("users").document(uid).collection("favourites").document(safeDocId)
+            val db = requireClient()
             if (currentlySaved) {
-                docRef.delete().await()
+                db.from("favourite_listings").delete {
+                    filter {
+                        eq("user_id", uid)
+                        eq("listing_id", listing.id)
+                    }
+                }
             } else {
-                val payload = mapOf(
-                    "listingId" to listing.id,
-                    "title" to listing.title.take(120),
-                    "city" to listing.city.take(50),
-                    "region" to listing.region.take(40),
-                    "priceAmount" to listing.priceAmount.coerceAtLeast(0L),
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-                docRef.set(payload).await()
+                db.from("favourite_listings").upsert(
+                    FavouriteListingInsert(
+                        userId = uid,
+                        listingId = listing.id,
+                        title = listing.title.take(120),
+                        city = listing.city.take(50),
+                        region = listing.region.take(40),
+                        priceAmount = listing.priceAmount.coerceAtLeast(0L)
+                    )
+                ) {
+                    onConflict = "user_id,listing_id"
+                }
             }
+            mutationSignals.tryEmit("favourite_listings")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(
-                e,
-                if (currentlySaved) OperationType.DELETE else OperationType.CREATE,
-                docPath
-            )
+            Log.e(TAG, "toggleFavourite failed", e)
             Result.failure(e)
         }
     }
@@ -640,133 +548,133 @@ class MarketplaceRepository(
         contactChannel: String,
         message: String
     ): Result<Unit> {
-        var docPath = "users/${auth?.currentUser?.uid ?: "unauthenticated"}/enquiries"
         return try {
             val uid = requireUserId()
             require(message.trim().length in 2..1500) { "Message must be between 2 and 1500 characters." }
-            val docRef = requireDb().collection("users").document(uid).collection("enquiries").document()
-            docPath = docRef.path
-            val payload = mapOf(
-                "userId" to uid,
-                "targetId" to targetId.take(128),
-                "targetTitle" to targetTitle.take(120),
-                "targetType" to targetType,
-                "providerName" to providerName.take(100),
-                "city" to city.take(50),
-                "region" to region.take(40),
-                "contactChannel" to contactChannel,
-                "message" to message.trim().take(1500),
-                "status" to "new",
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
+            requireClient().from("enquiries").insert(
+                EnquiryInsert(
+                    userId = uid,
+                    targetId = targetId.take(128),
+                    targetTitle = targetTitle.take(120),
+                    targetType = targetType,
+                    providerName = providerName.take(100),
+                    city = city.take(50),
+                    region = region.take(40),
+                    contactChannel = contactChannel,
+                    message = message.trim().take(1500),
+                    status = "new"
+                )
             )
-            docRef.set(payload).await()
+            mutationSignals.tryEmit("enquiries")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Log.e(TAG, "submitEnquiry failed", e)
             Result.failure(e)
         }
     }
 
     suspend fun createListing(listing: PropertyListing): Result<Unit> {
-        var docPath = "listings"
         return try {
             val uid = requireUserId()
             require(listing.title.trim().length in 3..120) { "Title must be 3 to 120 characters." }
             require(listing.description.trim().length in 5..2000) { "Description must be 5 to 2000 characters." }
             require(listing.suburb.trim().isNotEmpty()) { "Suburb is required." }
             require(listing.durationDays in 1L..365L) { "Duration must be between 1 and 365 days." }
-            val docRef = requireDb().collection("listings").document()
-            docPath = docRef.path
-            docRef.set(listing.toCreateMap(uid)).await()
+            requireClient().from("property_listings").insert(listing.toInsertPayload(uid))
+            mutationSignals.tryEmit("property_listings")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Log.e(TAG, "createListing failed", e)
             Result.failure(e)
         }
     }
 
     suspend fun extendListingDuration(listingId: String, durationDays: Long): Result<Unit> {
-        val docPath = "listings/$listingId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
             require(listingId.isNotBlank()) { "Listing ID cannot be blank." }
             val safeDays = durationDays.coerceIn(1L, 365L)
-            val nextExpiry = Timestamp(Date(System.currentTimeMillis() + safeDays * 86_400_000L))
-            requireDb().collection("listings").document(listingId)
-                .update(
-                    mapOf(
-                        "durationDays" to safeDays,
-                        "expiresAt" to nextExpiry,
-                        "status" to "published",
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            val nextExpiry = Formatters.toIsoTimestamp(System.currentTimeMillis() + safeDays * 86_400_000L)
+            requireClient().from("property_listings").update({
+                set("duration_days", safeDays)
+                set("expires_at", nextExpiry)
+                set("status", "published")
+            }) {
+                filter {
+                    eq("id", listingId)
+                    eq("user_id", uid)
+                }
+            }
+            mutationSignals.tryEmit("property_listings")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Log.e(TAG, "extendListingDuration failed", e)
             Result.failure(e)
         }
     }
 
     suspend fun updateListingStatus(listingId: String, newStatus: String): Result<Unit> {
-        val docPath = "listings/$listingId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
             require(listingId.isNotBlank()) { "Listing ID cannot be blank." }
             require(newStatus in listOf("published", "draft", "archived", "sold")) { "Invalid status." }
-            requireDb().collection("listings").document(listingId)
-                .update(
-                    mapOf(
-                        "status" to newStatus,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            requireClient().from("property_listings").update({
+                set("status", newStatus)
+            }) {
+                filter {
+                    eq("id", listingId)
+                    eq("user_id", uid)
+                }
+            }
+            mutationSignals.tryEmit("property_listings")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Log.e(TAG, "updateListingStatus failed", e)
             Result.failure(e)
         }
     }
 
     suspend fun deleteListing(listingId: String): Result<Unit> {
-        val docPath = "listings/$listingId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
             require(listingId.isNotBlank()) { "Listing ID cannot be blank." }
-            requireDb().collection("listings").document(listingId).delete().await()
+            requireClient().from("property_listings").delete {
+                filter {
+                    eq("id", listingId)
+                    eq("user_id", uid)
+                }
+            }
+            mutationSignals.tryEmit("property_listings")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Log.e(TAG, "deleteListing failed", e)
             Result.failure(e)
         }
     }
 
     suspend fun createProject(project: ConstructionProject): Result<Unit> {
-        var docPath = "projects"
         return try {
             val uid = requireUserId()
             require(project.title.trim().length in 3..120) { "Project title must be 3 to 120 characters." }
             require(project.description.trim().length in 5..2000) { "Description must be 5 to 2000 characters." }
             require(project.suburb.trim().isNotEmpty()) { "Suburb is required." }
-            val docRef = requireDb().collection("projects").document()
-            docPath = docRef.path
-            docRef.set(project.toCreateMap(uid)).await()
+            requireClient().from("construction_projects").insert(project.toInsertPayload(uid))
+            mutationSignals.tryEmit("construction_projects")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Log.e(TAG, "createProject failed", e)
             Result.failure(e)
         }
     }
@@ -779,48 +687,118 @@ class MarketplaceRepository(
         city: String,
         isExistingProfile: Boolean
     ): Result<Unit> {
-        val uid = auth?.currentUser?.uid
+        val uid = currentUidOrNull()
             ?: return Result.failure(IllegalStateException("Sign in required."))
-        val docPath = "users/$uid"
         return try {
             val cleanName = displayName.trim().ifBlank { "NamBuild Member" }.take(80)
             val cleanCompany = companyName?.trim()?.takeIf { it.isNotEmpty() }?.take(100)
-            val docRef = requireDb().collection("users").document(uid)
+            val db = requireClient()
             if (isExistingProfile) {
-                val updates = mutableMapOf<String, Any>(
-                    "displayName" to cleanName,
-                    "accountRole" to accountRole,
-                    "region" to region,
-                    "city" to city,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                updates["companyName"] = cleanCompany ?: FieldValue.delete()
-                docRef.update(updates).await()
+                db.from("user_profiles").update({
+                    set("display_name", cleanName)
+                    set("company_name", cleanCompany)
+                    set("account_role", accountRole)
+                    set("region", region)
+                    set("city", city)
+                }) {
+                    filter { eq("user_id", uid) }
+                }
             } else {
-                val payload = mutableMapOf<String, Any?>(
-                    "userId" to uid,
-                    "displayName" to cleanName,
-                    "companyName" to cleanCompany,
-                    "accountRole" to accountRole,
-                    "region" to region,
-                    "city" to city,
-                    "verificationStatus" to "email_verified",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                @Suppress("UNCHECKED_CAST")
-                docRef.set(payload.filterValues { it != null } as Map<String, Any>).await()
+                db.from("user_profiles").upsert(
+                    UserProfileUpsert(
+                        userId = uid,
+                        displayName = cleanName,
+                        companyName = cleanCompany,
+                        accountRole = accountRole,
+                        region = region,
+                        city = city,
+                        verificationStatus = "email_verified"
+                    )
+                ) {
+                    onConflict = "user_id"
+                }
             }
+            mutationSignals.tryEmit("user_profiles")
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            handleFirestoreError(
-                e,
-                if (isExistingProfile) OperationType.UPDATE else OperationType.CREATE,
-                docPath
-            )
+            Log.e(TAG, "saveUserProfile failed", e)
             Result.failure(e)
         }
     }
+
+    private companion object {
+        const val TAG = "SupabaseRepo"
+    }
 }
+
+@Serializable
+private data class ListingLikeInsert(
+    @SerialName("listing_id") val listingId: String,
+    @SerialName("user_id") val userId: String
+)
+
+@Serializable
+private data class ListingCommentInsert(
+    @SerialName("listing_id") val listingId: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("author_name") val authorName: String,
+    val text: String
+)
+
+@Serializable
+private data class FavouriteListingInsert(
+    @SerialName("user_id") val userId: String,
+    @SerialName("listing_id") val listingId: String,
+    val title: String,
+    val city: String,
+    val region: String,
+    @SerialName("price_amount") val priceAmount: Long
+)
+
+@Serializable
+private data class EnquiryInsert(
+    @SerialName("user_id") val userId: String,
+    @SerialName("target_id") val targetId: String,
+    @SerialName("target_title") val targetTitle: String,
+    @SerialName("target_type") val targetType: String,
+    @SerialName("provider_name") val providerName: String,
+    val city: String,
+    val region: String,
+    @SerialName("contact_channel") val contactChannel: String,
+    val message: String,
+    val status: String
+)
+
+@Serializable
+private data class ConversationInsert(
+    val id: String,
+    @SerialName("listing_id") val listingId: String,
+    @SerialName("listing_title") val listingTitle: String,
+    @SerialName("listing_city") val listingCity: String,
+    @SerialName("participant_uids") val participantUids: List<String>,
+    @SerialName("participant_names") val participantNames: Map<String, String>,
+    @SerialName("last_message") val lastMessage: String,
+    @SerialName("last_sender_id") val lastSenderId: String
+)
+
+@Serializable
+private data class DirectMessageInsert(
+    @SerialName("conversation_id") val conversationId: String,
+    @SerialName("sender_id") val senderId: String,
+    @SerialName("sender_name") val senderName: String,
+    @SerialName("participant_uids") val participantUids: List<String>,
+    val text: String
+)
+
+@Serializable
+private data class UserProfileUpsert(
+    @SerialName("user_id") val userId: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("company_name") val companyName: String? = null,
+    @SerialName("account_role") val accountRole: String,
+    val region: String,
+    val city: String,
+    @SerialName("verification_status") val verificationStatus: String
+)

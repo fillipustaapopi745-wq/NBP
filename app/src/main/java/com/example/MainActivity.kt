@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -54,9 +55,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.model.PropertyListing
+import com.example.data.remote.SupabaseClientProvider
 import com.example.data.remote.attemptAutoSignIn
-import com.example.data.remote.authStateFlow
-import com.example.data.remote.ensureFirebaseInitialized
+import com.example.data.remote.currentSupabaseAuthUser
+import com.example.data.remote.observeAuthUserFlow
 import com.example.data.remote.signOut
 import com.example.data.repository.MarketplaceRepository
 import com.example.ui.components.AccountRequiredDialog
@@ -75,10 +77,6 @@ import com.example.ui.state.UiState
 import com.example.ui.theme.LightBackground
 import com.example.ui.theme.NamBuildTheme
 import com.example.ui.theme.ObsidianBackground
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 private const val ROUTE_DETAIL = "property_detail"
@@ -86,7 +84,7 @@ private const val ROUTE_DETAIL = "property_detail"
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ensureFirebaseInitialized(applicationContext)
+        SupabaseClientProvider.handleDeepLinkIntent(intent)
         val lightScrim = LightBackground.toArgb()
         val darkScrim = ObsidianBackground.toArgb()
         enableEdgeToEdge(
@@ -118,6 +116,12 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        SupabaseClientProvider.handleDeepLinkIntent(intent)
+    }
 }
 
 @Composable
@@ -126,18 +130,15 @@ private fun NamBuildApp(
     onToggleTheme: () -> Unit
 ) {
     val context = LocalContext.current
-    val firebaseReady = remember(context) { ensureFirebaseInitialized(context) }
-    val auth = remember(firebaseReady) {
-        if (firebaseReady) runCatching { Firebase.auth }.getOrNull() else null
-    }
+    val supabaseConfigured = remember { SupabaseClientProvider.isConfigured() }
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val currentUser by (auth?.authStateFlow() ?: remember { flowOf(null) })
-        .collectAsStateWithLifecycle(initialValue = auth?.currentUser)
+    val currentUser by remember(supabaseConfigured) { observeAuthUserFlow() }
+        .collectAsStateWithLifecycle(initialValue = currentSupabaseAuthUser())
     var showAuthScreen by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(firebaseReady) {
-        if (firebaseReady) {
+    LaunchedEffect(supabaseConfigured) {
+        if (supabaseConfigured) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -148,7 +149,7 @@ private fun NamBuildApp(
         }
     }
 
-    LaunchedEffect(currentUser?.uid) {
+    LaunchedEffect(currentUser?.id) {
         if (currentUser != null) {
             showAuthScreen = false
         }
@@ -161,9 +162,9 @@ private fun NamBuildApp(
             onContinueAsGuest = { showAuthScreen = false }
         )
     } else {
-        key(user?.uid ?: "guest") {
+        key(user?.id ?: "guest") {
             MarketplaceShell(
-                currentUserId = user?.uid,
+                currentUserId = user?.id,
                 userEmail = user?.email ?: "",
                 userDisplayName = user?.displayName ?: "NamBuild User",
                 isDarkTheme = isDarkTheme,
@@ -194,18 +195,11 @@ private fun MarketplaceShell(
         key = vmKey,
         factory = viewModelFactory {
             initializer {
-                val app = checkNotNull(this[APPLICATION_KEY]) {
+                checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val db = if (ensureFirebaseInitialized(app)) {
-                    val databaseId = app.getString(R.string.firestore_database_id)
-                    FirebaseFirestore.getInstance(databaseId)
-                } else {
-                    null
-                }
-                val firebaseAuth = if (db != null) runCatching { Firebase.auth }.getOrNull() else null
                 MarketplaceViewModel(
-                    repository = MarketplaceRepository(db = db, auth = firebaseAuth),
+                    repository = MarketplaceRepository(client = SupabaseClientProvider.clientOrNull()),
                     currentUserId = currentUserId
                 )
             }
